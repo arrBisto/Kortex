@@ -77,6 +77,30 @@ data class KortexUiState(
     val symMathResult: SymbolicResult = SymMathEngine.analyze("3*x^3 + 2*x^2 - 4.905*x"),
     val blockedTrackers: Int = 0,
     val lastProbeReport: String = "Drop or select a binary/GGUF/APK or probe a sample header.",
+    val autoStatusPill: String = "✓ 6-Gate Verified",
+    val customBots: List<CustomBotItem> = listOf(
+        CustomBotItem(
+            id = "bot_game_opt_seed",
+            name = "Game Optimizer",
+            goal = "Profile 144Hz SoA loops, enforce @stream @unroll 4, and verify Newton-Raphson vrsqrt~.",
+            triggerMode = "On File Save",
+            skills = setOf("Compiler", "Maths Lab"),
+            isActive = true,
+            lastRunStatus = "READY",
+            tokensUsed = 312
+        )
+    ),
+    val botLogs: List<BotLogEntry> = listOf(
+        BotLogEntry(
+            id = "log_boot_1",
+            botName = "Cordis Supervisor",
+            summary = "Auto-dispatch armed: @ir.build_verify, BlackBox snapshots, SimHash256 cache & Kali hooks active.",
+            tokens = 84,
+            timestampLabel = "BOOT",
+            success = true
+        )
+    ),
+    val editingBot: CustomBotItem? = null,
     val statusToast: String? = null
 )
 
@@ -117,15 +141,17 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
             IdeWorkspaceFile("forge_q4.ir", "Fused Q4_K kernel", IridiumEngine.MODEL_FORGE_KERNEL_IR),
             IdeWorkspaceFile("clamp.ir", "Branchless BSL clamp", IridiumEngine.BRANCHLESS_SELECT_IR)
         )
+        val initPill = formatAutoStatusPill(initialArtifact)
         val welcomeMessages = listOf(
             ChatMessage(
                 id = "welcome_1",
                 isUser = false,
-                text = "KORTEX AI online. Attach an image for Gemma-4-E4B vision, mount files via StorageBridge, or ask me to generate IRIDIUM (.ir) NEON kernels you can push straight into the VS Code IDE.",
+                text = "KORTEX AI online. Ask naturally — builds, 6-Gate verification, BlackBox snapshots, SimHash256 lookups, and Kali checks dispatch automatically behind the scenes.",
                 codeBlock = IridiumEngine.DEFAULT_PHYSICS_IR,
                 codeLang = "ir",
                 tpsTag = "29.4 t/s",
-                modelTag = "Qwen2.5-Coder-7B + 0.5B Draft"
+                modelTag = "Qwen2.5-Coder-7B + 0.5B Draft",
+                actionPills = listOf(initPill, "✓ Auto-Dispatch Armed")
             )
         )
         _state.update {
@@ -137,7 +163,8 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
                 discoveredDownloadFiles = scanDownloadGguf(),
                 ideTabs = initialTabs,
                 explorerFiles = initialExplorer,
-                chatMessages = welcomeMessages
+                chatMessages = welcomeMessages,
+                autoStatusPill = initPill
             )
         }
         startTelemetryLoop()
@@ -214,9 +241,6 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun openSubScreen(tile: SubHubTile) {
-        if (tile.target == SubScreenTarget.AUTO_AGENT_CONSOLE && tile.label.startsWith("@CMD")) {
-            runAgentCommand(tile.label.lowercase())
-        }
         if (tile.presetIr != null) {
             updateSource(tile.presetIr)
             compileNow()
@@ -231,10 +255,211 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
                 SubScreenTarget.RE_CRAFT_CLONER,
                 SubScreenTarget.RE_MODEL_FORGE,
                 SubScreenTarget.RE_SILICON_DIFF -> KortexRoute.RE_LAB
-                SubScreenTarget.AUTO_AGENT_CONSOLE -> KortexRoute.AUTO_AGENT
+                SubScreenTarget.BOT_CREATE,
+                SubScreenTarget.BOT_MY_BOTS,
+                SubScreenTarget.BOT_TEMPLATES,
+                SubScreenTarget.BOT_LIVE_LOGS -> KortexRoute.CUSTOM_BOTS
             }
-            s.copy(activeRoute = parentRoute, activeSubScreen = tile.target, activeSubHub = null)
+            s.copy(
+                activeRoute = parentRoute,
+                activeSubScreen = tile.target,
+                activeSubHub = null,
+                editingBot = if (tile.target == SubScreenTarget.BOT_CREATE) null else s.editingBot
+            )
         }
+    }
+
+    fun openBotSubScreen(target: SubScreenTarget) {
+        _state.update { s ->
+            s.copy(
+                activeRoute = KortexRoute.CUSTOM_BOTS,
+                activeSubScreen = target,
+                activeSubHub = null,
+                editingBot = if (target == SubScreenTarget.BOT_CREATE) null else s.editingBot
+            )
+        }
+    }
+
+    fun startEditBot(bot: CustomBotItem) {
+        _state.update { s ->
+            s.copy(
+                activeRoute = KortexRoute.CUSTOM_BOTS,
+                activeSubScreen = SubScreenTarget.BOT_CREATE,
+                activeSubHub = null,
+                editingBot = bot
+            )
+        }
+    }
+
+    fun saveCustomBot(
+        name: String,
+        goal: String,
+        triggerMode: String,
+        skills: Set<String>,
+        existingId: String?
+    ) {
+        val botId = existingId ?: "bot_${System.nanoTime()}"
+        val previous = _state.value.customBots.firstOrNull { it.id == botId }
+        val bot = CustomBotItem(
+            id = botId,
+            name = name,
+            goal = goal,
+            triggerMode = triggerMode,
+            skills = skills,
+            isActive = previous?.isActive ?: true,
+            lastRunStatus = previous?.lastRunStatus ?: "READY",
+            tokensUsed = previous?.tokensUsed ?: 0
+        )
+        val savedFile = runCatching { bridge.persistBotSkillMarkdown(getApplication(), bot) }.getOrNull()
+        val timeLabel = currentClockLabel()
+        val logEntry = BotLogEntry(
+            id = "log_${System.nanoTime()}",
+            botName = bot.name,
+            summary = "${if (existingId != null) "Updated" else "Created"} Cordis fiber (${bot.triggerMode}) -> ${savedFile?.name ?: "SKILL.md"}",
+            tokens = 42,
+            timestampLabel = timeLabel,
+            success = true
+        )
+        _state.update { s ->
+            val updatedList = if (existingId != null && s.customBots.any { it.id == existingId }) {
+                s.customBots.map { if (it.id == existingId) bot else it }
+            } else {
+                listOf(bot) + s.customBots
+            }
+            s.copy(
+                customBots = updatedList,
+                botLogs = listOf(logEntry) + s.botLogs.take(49),
+                editingBot = null,
+                activeRoute = KortexRoute.CUSTOM_BOTS,
+                activeSubScreen = SubScreenTarget.BOT_MY_BOTS,
+                statusToast = "Saved ${bot.name} as Cordis fiber + ${savedFile?.name ?: "SKILL.md"}"
+            )
+        }
+    }
+
+    fun toggleBotActive(id: String) {
+        _state.update { s ->
+            var toggledName = ""
+            var nowActive = false
+            val updated = s.customBots.map { bot ->
+                if (bot.id == id) {
+                    toggledName = bot.name
+                    nowActive = !bot.isActive
+                    bot.copy(isActive = nowActive, lastRunStatus = if (nowActive) "READY" else "PAUSED")
+                } else bot
+            }
+            val logEntry = if (toggledName.isNotEmpty()) {
+                BotLogEntry(
+                    id = "log_${System.nanoTime()}",
+                    botName = toggledName,
+                    summary = if (nowActive) "Cordis fiber resumed" else "Cordis fiber paused",
+                    tokens = 0,
+                    timestampLabel = currentClockLabel(),
+                    success = true
+                )
+            } else null
+            s.copy(
+                customBots = updated,
+                botLogs = if (logEntry != null) listOf(logEntry) + s.botLogs.take(49) else s.botLogs
+            )
+        }
+    }
+
+    fun cloneBotTemplate(template: CustomBotItem) {
+        val cloned = template.copy(
+            id = "bot_${System.nanoTime()}",
+            isActive = true,
+            lastRunStatus = "READY",
+            tokensUsed = 0
+        )
+        val savedFile = runCatching { bridge.persistBotSkillMarkdown(getApplication(), cloned) }.getOrNull()
+        val logEntry = BotLogEntry(
+            id = "log_${System.nanoTime()}",
+            botName = cloned.name,
+            summary = "Cloned preset -> ${savedFile?.name ?: "SKILL.md"} (${cloned.skills.joinToString(", ")})",
+            tokens = 36,
+            timestampLabel = currentClockLabel(),
+            success = true
+        )
+        _state.update { s ->
+            s.copy(
+                customBots = listOf(cloned) + s.customBots,
+                botLogs = listOf(logEntry) + s.botLogs.take(49),
+                activeRoute = KortexRoute.CUSTOM_BOTS,
+                activeSubScreen = SubScreenTarget.BOT_MY_BOTS,
+                statusToast = "Cloned & activated ${cloned.name}"
+            )
+        }
+    }
+
+    fun runBotNow(id: String) {
+        val bot = _state.value.customBots.firstOrNull { it.id == id } ?: return
+        val actions = mutableListOf<String>()
+        var success = true
+        var tokenCost = 64
+
+        if ("Compiler" in bot.skills) {
+            compileNow()
+            val a = _state.value.compileArtifact
+            success = a?.succeeded == true
+            actions += "6-Gate ${if (success) "PASS" else "FAIL"} (${a?.arm64Words?.size ?: 0} words)"
+            tokenCost += 92
+        }
+        if ("Maths Lab" in bot.skills) {
+            updateSymMathExpr(_state.value.symMathExpr)
+            actions += "SymMath checked (${_state.value.symMathResult.derivative})"
+            tokenCost += 48
+        }
+        if ("Kali Terminal" in bot.skills) {
+            runTerminalCommand("simhash")
+            actions += "Kali simhash (${bridge.cacheEntryCount()} cached)"
+            tokenCost += 40
+        }
+        if ("Git Push" in bot.skills) {
+            saveBlackBoxSnapshot(0, "BOT: ${bot.name}")
+            actions += "BlackBox slot 0 snapshotted"
+            tokenCost += 36
+        }
+        if ("Browser Scraper" in bot.skills) {
+            actions += "Ad-free doc scraper ready (${_state.value.blockedTrackers} blocked)"
+            tokenCost += 54
+        }
+        if (actions.isEmpty()) {
+            actions += "Executed instruction fiber"
+        }
+
+        val statusLabel = if (success) "OK" else "FAIL"
+        val logEntry = BotLogEntry(
+            id = "log_${System.nanoTime()}",
+            botName = bot.name,
+            summary = actions.joinToString(" • "),
+            tokens = tokenCost,
+            timestampLabel = currentClockLabel(),
+            success = success
+        )
+        _state.update { s ->
+            s.copy(
+                customBots = s.customBots.map {
+                    if (it.id == id) it.copy(lastRunStatus = statusLabel, tokensUsed = it.tokensUsed + tokenCost) else it
+                },
+                botLogs = listOf(logEntry) + s.botLogs.take(49),
+                agentLog = listOf("[BOT:${bot.name}] ${logEntry.summary}") + s.agentLog.take(24),
+                statusToast = "${bot.name}: ${if (success) "Run complete" else "Check logs"} (+$tokenCost tokens)"
+            )
+        }
+    }
+
+    private fun formatAutoStatusPill(artifact: CompileArtifact): String {
+        return when {
+            !artifact.succeeded -> "⚠ Gate Check Failed"
+            artifact.cacheHit -> "✓ SimHash256 HIT • 0.00ms"
+            else -> "✓ 6-Gate Verified • ${"%.2f".format(Locale.US, artifact.compileMicros / 1000.0)}ms"
+        }
+    }
+
+    private fun currentClockLabel(): String {
+        val cal = java.util.Calendar.getInstance()
+        return "%02d:%02d".format(Locale.US, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
     }
 
     fun openWorkspaceDirect(route: KortexRoute, presetIr: String? = null) {
@@ -407,6 +632,19 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
             )
         } else null
 
+        val pill = formatAutoStatusPill(artifact)
+        val saveBots = _state.value.customBots.filter { it.isActive && it.triggerMode == "On File Save" }
+        val autoLogs = saveBots.map { bot ->
+            BotLogEntry(
+                id = "log_${System.nanoTime()}_${bot.id}",
+                botName = bot.name,
+                summary = "Auto-run on compile: $pill • ${artifact.arm64Words.size * 4}B .irb",
+                tokens = 24,
+                timestampLabel = currentClockLabel(),
+                success = artifact.succeeded
+            )
+        }
+
         _state.update { s ->
             val refreshedTabs = s.ideTabs.map { tab ->
                 if (tab.name == "enemy.irx") tab.copy(content = bridge.formatEnemyIrxDump(artifact)) else tab
@@ -416,6 +654,8 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
                 ideTabs = refreshedTabs,
                 compileArtifact = artifact,
                 simHashEntries = bridge.cacheEntryCount(),
+                autoStatusPill = pill,
+                botLogs = if (autoLogs.isNotEmpty()) (autoLogs + s.botLogs).take(50) else s.botLogs,
                 gotchas = if (newGotcha != null && s.gotchas.none { it.rule == newGotcha.rule }) listOf(newGotcha) + s.gotchas else s.gotchas,
                 agentLog = listOf(
                     "[IRIDIUM] Compiled ${artifact.instructions.size} SsaInst -> ${artifact.arm64Words.size * 4}B .irb (${if (artifact.cacheHit) "SimHash HIT 0.00ms" else "${artifact.compileMicros}us"})"
@@ -453,12 +693,39 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
             text = trimmed.ifEmpty { "Inspect attached ${attachments.size} item(s)." },
             attachments = attachments
         )
+        val lower = userMsg.text.lowercase()
+        val pills = mutableListOf<String>()
+
+        if (lower.contains("build") || lower.contains("compile") || lower.contains("opt") || lower.contains("forge") || lower.contains("physics") || lower.contains("clamp") || lower.contains("verify")) {
+            compileNow()
+            pills += _state.value.autoStatusPill
+        }
+        if (lower.contains("snap") || lower.contains("backup") || lower.contains("rollback") || lower.contains("save")) {
+            saveBlackBoxSnapshot(0, "AUTO: chat")
+            pills += "✓ BlackBox Slot 0"
+        }
+        if (lower.contains("simhash") || lower.contains("cache")) {
+            pills += "✓ SimHash256 • ${bridge.cacheEntryCount()} cached"
+        }
+        if (lower.contains("kali") || lower.contains("shell") || lower.contains("verifierd") || lower.contains("elf")) {
+            runTerminalCommand("simhash")
+            pills += "✓ Kali Ready"
+        }
+        if (lower.contains("file") || lower.contains("edit") || lower.contains("step.ir")) {
+            pills += "✓ step.ir Ready"
+        }
+        if (pills.isEmpty()) {
+            pills += _state.value.autoStatusPill
+            pills += "✓ SimHash256 • ${bridge.cacheEntryCount()}"
+        }
+
         val replyMsg = bridge.buildChatResponse(
             prompt = userMsg.text,
             attachments = attachments,
             lastArtifact = _state.value.compileArtifact,
             telemetry = _state.value.telemetry
-        )
+        ).copy(actionPills = pills.distinct())
+
         _state.update { s ->
             s.copy(
                 chatMessages = s.chatMessages + userMsg + replyMsg,

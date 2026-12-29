@@ -524,6 +524,37 @@ private fun ChatBubble(
                     }
                 }
 
+                if (!msg.isUser && msg.actionPills.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        msg.actionPills.forEach { pill ->
+                            val isWarn = pill.startsWith("⚠")
+                            val pillAccent = if (isWarn) KortexAmber else KortexEmerald
+                            Surface(
+                                color = pillAccent.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(0.8.dp, pillAccent.copy(alpha = 0.65f))
+                            ) {
+                                Text(
+                                    text = pill,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = pillAccent,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (msg.attachments.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         msg.attachments.forEach { att ->

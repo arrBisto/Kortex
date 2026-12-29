@@ -38,7 +38,7 @@ enum class KortexRoute(
 ) {
     AI_CHAT("AI CHAT", "Chat, vision & voice assistant", "ONLINE", KortexCyan, KortexEmerald, Icons.Outlined.Forum),
     POLYGLOT_EDITOR("POLYGLOT IDE", "Code editor, converter & AST", "HUB", KortexEmerald, KortexCyan, Icons.Outlined.Code, hasSubHub = true),
-    AUTO_AGENT("AUTO AGENT", "AI full-IDE task automation", "AUTONOMOUS", KortexViolet, KortexCyan, Icons.Outlined.SmartToy, hasSubHub = true),
+    CUSTOM_BOTS("CUSTOM BOTS", "Create & run specialized AI bots", "BUILDER", KortexViolet, KortexCyan, Icons.Outlined.SmartToy, hasSubHub = true),
     LOCAL_MODELS("LOCAL MODELS", "Manage Download/ offline AI", "GGUF", KortexAmber, KortexMagenta, Icons.Outlined.Storage),
     COMPILER_ASM("COMPILER & ASM", "6-Gate prover & disassembly", "ARM64", KortexMagenta, KortexViolet, Icons.Outlined.Memory),
     KALI_TERMINAL("KALI TERMINAL", "Rootless Kali shell & tools", "LINUX", KortexCyan, KortexViolet, Icons.Outlined.Terminal),
@@ -64,7 +64,10 @@ enum class SubScreenTarget {
     RE_CRAFT_CLONER,
     RE_MODEL_FORGE,
     RE_SILICON_DIFF,
-    AUTO_AGENT_CONSOLE
+    BOT_CREATE,
+    BOT_MY_BOTS,
+    BOT_TEMPLATES,
+    BOT_LIVE_LOGS
 }
 
 data class SubHubTile(
@@ -89,14 +92,79 @@ fun subHubTilesFor(route: KortexRoute): List<SubHubTile> = when (route) {
         SubHubTile("AI MODEL FORGE", "GGUF->IR", "Fuse RMSNorm, Q4_K & SwiGLU into .irb", KortexMagenta, SubScreenTarget.RE_MODEL_FORGE, IridiumEngine.MODEL_FORGE_KERNEL_IR),
         SubHubTile("SILICON LIFT & DIFF", "VERIFY", "64-vector differential fuzz & parity audit", KortexAmber, SubScreenTarget.RE_SILICON_DIFF)
     )
-    KortexRoute.AUTO_AGENT -> listOf(
-        SubHubTile("@CMD BUILD", "6/6", "Run 6-gate compile + fuzz verification", KortexCyan, SubScreenTarget.AUTO_AGENT_CONSOLE),
-        SubHubTile("@CMD SNAP", "CRC", "Persist BlackBox slot 0 checkpoint", KortexEmerald, SubScreenTarget.AUTO_AGENT_CONSOLE),
-        SubHubTile("@CMD SIMHASH", "NEON", "Scan cache for 0.00ms kernel reuse", KortexViolet, SubScreenTarget.AUTO_AGENT_CONSOLE),
-        SubHubTile("AGENT CONSOLE", "LIVE", "Autonomous fiber command deck", KortexAmber, SubScreenTarget.AUTO_AGENT_CONSOLE)
+    KortexRoute.CUSTOM_BOTS -> listOf(
+        SubHubTile("+ CREATE NEW BOT", "FORGE", "Define a custom bot's goal, persona & skills", KortexCyan, SubScreenTarget.BOT_CREATE),
+        SubHubTile("MY BOTS", "ACTIVE", "Launch, pause or edit your saved bots", KortexEmerald, SubScreenTarget.BOT_MY_BOTS),
+        SubHubTile("BOT TEMPLATES", "PRESETS", "1-tap Game Optimizer, Repo Watcher & RE bots", KortexViolet, SubScreenTarget.BOT_TEMPLATES),
+        SubHubTile("LIVE BOT LOGS", "TRACE", "Inspect background bot runs & token usage", KortexAmber, SubScreenTarget.BOT_LIVE_LOGS)
     )
     else -> emptyList()
 }
+
+data class CustomBotItem(
+    val id: String,
+    val name: String,
+    val goal: String,
+    val triggerMode: String,
+    val skills: Set<String>,
+    val isActive: Boolean = true,
+    val lastRunStatus: String = "IDLE",
+    val tokensUsed: Int = 0
+)
+
+data class BotLogEntry(
+    val id: String,
+    val botName: String,
+    val summary: String,
+    val tokens: Int,
+    val timestampLabel: String,
+    val success: Boolean = true
+)
+
+val AvailableBotSkills = listOf(
+    "Compiler",
+    "Browser Scraper",
+    "Kali Terminal",
+    "Maths Lab",
+    "Git Push"
+)
+
+val BotTriggerModes = listOf("Manual", "On File Save", "Scheduled")
+
+val DefaultBotTemplates = listOf(
+    CustomBotItem(
+        id = "tpl_game_opt",
+        name = "Game Optimizer",
+        goal = "Profile 144Hz SoA loops, enforce @stream @unroll 4, and replace slow sqrt with Newton-Raphson vrsqrt~.",
+        triggerMode = "On File Save",
+        skills = setOf("Compiler", "Maths Lab"),
+        lastRunStatus = "TEMPLATE"
+    ),
+    CustomBotItem(
+        id = "tpl_repo_watch",
+        name = "Repo Watcher",
+        goal = "Monitor upstream specs & commits, scrape docs cleanly, and prepare verified patches for git sync.",
+        triggerMode = "Scheduled",
+        skills = setOf("Browser Scraper", "Git Push"),
+        lastRunStatus = "TEMPLATE"
+    ),
+    CustomBotItem(
+        id = "tpl_re_lifter",
+        name = "RE & GGUF Lifter",
+        goal = "Inspect ELF/APK/GGUF headers in Kali verifierd, lift hot math kernels to .ir, and run 64-vector fuzz checks.",
+        triggerMode = "Manual",
+        skills = setOf("Compiler", "Kali Terminal"),
+        lastRunStatus = "TEMPLATE"
+    ),
+    CustomBotItem(
+        id = "tpl_math_audit",
+        name = "Maths & Unit Auditor",
+        goal = "Audit SI dimensional exponents, simplify calculus expressions, and emit 1-cycle trig LUT tables.",
+        triggerMode = "On File Save",
+        skills = setOf("Maths Lab", "Compiler"),
+        lastRunStatus = "TEMPLATE"
+    )
+)
 
 data class CordisPluginItem(
     val id: String,

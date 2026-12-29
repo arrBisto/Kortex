@@ -435,6 +435,60 @@ fun IdeEditorScreen(
             }
             HorizontalDivider(color = HairlineBorder)
 
+            // Compact inline auto-dispatch status pill strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(VsCodeGutter)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val pillWarn = state.autoStatusPill.startsWith("⚠")
+                val pillColor = if (pillWarn) KortexAmber else KortexEmerald
+                Surface(
+                    color = pillColor.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(0.8.dp, pillColor.copy(alpha = 0.65f))
+                ) {
+                    Text(
+                        text = state.autoStatusPill,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = pillColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                Surface(
+                    color = KortexCyanGlow,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(0.8.dp, KortexCyan.copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = "SimHash256: ${state.simHashEntries}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 9.sp
+                        ),
+                        color = KortexCyan,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                Text(
+                    text = "auto @ir.build_verify • BlackBox ready",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 8.5.sp
+                    ),
+                    color = TextMuted
+                )
+            }
+            HorizontalDivider(color = HairlineBorder)
+
             // Center full-height monospace code canvas with gutter + active-line highlight
             val vScroll = rememberScrollState()
             val hScroll = rememberScrollState()

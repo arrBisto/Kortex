@@ -45,10 +45,13 @@ import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.workspaces.AdBlockBrowserScreen
 import com.example.ui.workspaces.AddPluginDialog
-import com.example.ui.workspaces.AgentControlScreen
 import com.example.ui.workspaces.AiChatScreen
 import com.example.ui.workspaces.Arm64DisasmScreen
 import com.example.ui.workspaces.AstCallGraphScreen
+import com.example.ui.workspaces.BotBuilderScreen
+import com.example.ui.workspaces.BotTemplatesScreen
+import com.example.ui.workspaces.LiveBotLogsScreen
+import com.example.ui.workspaces.MyBotsScreen
 import com.example.ui.workspaces.GotchasScreen
 import com.example.ui.workspaces.HippocampusScreen
 import com.example.ui.workspaces.IdeEditorScreen
@@ -211,11 +214,29 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
                         onProbeSample = vm::probeSampleArtifact,
                         onLoadForgeKernel = { ir -> vm.applyCodeToIde(ir) }
                     )
-                    state.activeSubScreen == SubScreenTarget.AUTO_AGENT_CONSOLE ||
-                    state.activeRoute == KortexRoute.AUTO_AGENT -> AgentControlScreen(
+                    state.activeSubScreen == SubScreenTarget.BOT_CREATE -> BotBuilderScreen(
                         state = state,
                         onBack = vm::navigateBack,
-                        onRunCommand = vm::runAgentCommand
+                        onSaveBot = vm::saveCustomBot
+                    )
+                    state.activeSubScreen == SubScreenTarget.BOT_MY_BOTS -> MyBotsScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onRunNow = vm::runBotNow,
+                        onToggleActive = vm::toggleBotActive,
+                        onEditBot = vm::startEditBot,
+                        onCreateNew = { vm.openBotSubScreen(SubScreenTarget.BOT_CREATE) },
+                        onBrowseTemplates = { vm.openBotSubScreen(SubScreenTarget.BOT_TEMPLATES) }
+                    )
+                    state.activeSubScreen == SubScreenTarget.BOT_TEMPLATES -> BotTemplatesScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onCloneTemplate = vm::cloneBotTemplate
+                    )
+                    state.activeSubScreen == SubScreenTarget.BOT_LIVE_LOGS -> LiveBotLogsScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onRestoreSlot = vm::restoreBlackBoxSlot
                     )
                     state.activeRoute == KortexRoute.AI_CHAT -> AiChatScreen(
                         state = state,

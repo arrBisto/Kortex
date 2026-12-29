@@ -26,6 +26,7 @@ data class ChatMessage(
     val codeLang: String = "ir",
     val tpsTag: String? = null,
     val modelTag: String? = null,
+    val actionPills: List<String> = emptyList(),
     val attachments: List<BridgeAttachment> = emptyList(),
     val timestampMs: Long = System.currentTimeMillis()
 )
@@ -171,6 +172,25 @@ class KortexBridge(private val iridium: IridiumEngine) {
             tpsTag = tps,
             modelTag = modelTag
         )
+    }
+
+    fun persistBotSkillMarkdown(context: Context, bot: CustomBotItem): java.io.File {
+        val dir = java.io.File(context.filesDir, "kortex_bots").apply { mkdirs() }
+        val slug = bot.name.lowercase().replace(Regex("""[^a-z0-9]+"""), "_").trim('_').ifBlank { "custom_bot" }
+        val file = java.io.File(dir, "${slug}_SKILL.md")
+        file.writeText(
+            buildString {
+                appendLine("# ${bot.name}")
+                appendLine()
+                appendLine("- **Trigger:** ${bot.triggerMode}")
+                appendLine("- **Skills:** ${bot.skills.joinToString(", ").ifBlank { "None" }}")
+                appendLine("- **Cordis Fiber:** ${if (bot.isActive) "ACTIVE" else "PAUSED"}")
+                appendLine()
+                appendLine("## Goal & Instructions")
+                appendLine(bot.goal)
+            }
+        )
+        return file
     }
 
     fun formatEnemyIrxDump(artifact: CompileArtifact?): String {
