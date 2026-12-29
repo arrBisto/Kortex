@@ -55,18 +55,21 @@ import com.example.ui.workspaces.MyBotsScreen
 import com.example.ui.workspaces.GotchasScreen
 import com.example.ui.workspaces.HippocampusScreen
 import com.example.ui.workspaces.IdeEditorScreen
-import com.example.ui.workspaces.KnowledgeVaultScreen
 import com.example.ui.workspaces.ModelManagerScreen
 import com.example.ui.workspaces.Page0BlueprintScreen
 import com.example.ui.workspaces.PolyglotConverterScreen
 import com.example.ui.workspaces.ProjectFilesScreen
 import com.example.ui.workspaces.ReLabHubScreen
 import com.example.ui.workspaces.ReModelForgeScreen
+import com.example.ui.workspaces.ResearchKnowledgeVaultScreen
+import com.example.ui.workspaces.ResearchSubjectScreen
 import com.example.ui.workspaces.Sandbox144Screen
+import com.example.ui.workspaces.SkillToolForgeScreen
 import com.example.ui.workspaces.SkillsPluginsScreen
 import com.example.ui.workspaces.SymMathLabScreen
 import com.example.ui.workspaces.TerminalScreen
 import com.example.ui.workspaces.VaultSafetyScreen
+import com.example.ui.workspaces.VersionWatchdogScreen
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -293,9 +296,30 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
                         onBack = vm::navigateBack,
                         onBlockedTracker = vm::incrementBlockedTracker
                     )
-                    state.activeRoute == KortexRoute.RESEARCH_LAB -> KnowledgeVaultScreen(
+                    state.activeSubScreen == SubScreenTarget.RESEARCH_SUBJECT -> ResearchSubjectScreen(
                         state = state,
-                        onBack = vm::navigateBack
+                        onBack = vm::navigateBack,
+                        onStartResearch = vm::startResearch,
+                        onSaveToVault = vm::saveResearchBrief,
+                        onForgeBrief = vm::forgeSkillFromBrief
+                    )
+                    state.activeSubScreen == SubScreenTarget.RESEARCH_SKILL_FORGE -> SkillToolForgeScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onForgeBrief = vm::forgeSkillFromBrief,
+                        onOpenKernelInIde = vm::applyCodeToIde,
+                        onJumpToResearch = { vm.openResearchSubScreen(SubScreenTarget.RESEARCH_SUBJECT) }
+                    )
+                    state.activeSubScreen == SubScreenTarget.RESEARCH_KNOWLEDGE_VAULT ||
+                    state.activeRoute == KortexRoute.RESEARCH_LAB -> ResearchKnowledgeVaultScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onForgeBrief = vm::forgeSkillFromBrief
+                    )
+                    state.activeSubScreen == SubScreenTarget.RESEARCH_VERSION_WATCHDOG -> VersionWatchdogScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onCheckUpdates = vm::checkUpstreamVersions
                     )
                     state.activeRoute == KortexRoute.VAULT_SAFETY -> VaultSafetyScreen(
                         state = state,

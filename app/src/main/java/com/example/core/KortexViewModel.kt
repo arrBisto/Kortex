@@ -101,6 +101,13 @@ data class KortexUiState(
         )
     ),
     val editingBot: CustomBotItem? = null,
+    val isResearching: Boolean = false,
+    val researchLogs: List<ResearchToolLog> = emptyList(),
+    val activeResearchBrief: ResearchBrief? = null,
+    val researchedBriefs: List<ResearchBrief> = emptyList(),
+    val forgedSkills: List<ForgedSkillArtifact> = emptyList(),
+    val isCheckingVersions: Boolean = false,
+    val watchdogDeps: List<UpstreamDependencyStatus> = ResearchEngine.defaultWatchdogDependencies,
     val statusToast: String? = null
 )
 
@@ -164,7 +171,8 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
                 ideTabs = initialTabs,
                 explorerFiles = initialExplorer,
                 chatMessages = welcomeMessages,
-                autoStatusPill = initPill
+                autoStatusPill = initPill,
+                researchedBriefs = ResearchEngine.loadVaultBriefs(application)
             )
         }
         startTelemetryLoop()
@@ -259,6 +267,10 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
                 SubScreenTarget.BOT_MY_BOTS,
                 SubScreenTarget.BOT_TEMPLATES,
                 SubScreenTarget.BOT_LIVE_LOGS -> KortexRoute.CUSTOM_BOTS
+                SubScreenTarget.RESEARCH_SUBJECT,
+                SubScreenTarget.RESEARCH_SKILL_FORGE,
+                SubScreenTarget.RESEARCH_KNOWLEDGE_VAULT,
+                SubScreenTarget.RESEARCH_VERSION_WATCHDOG -> KortexRoute.RESEARCH_LAB
             }
             s.copy(
                 activeRoute = parentRoute,
@@ -277,6 +289,103 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
                 activeSubHub = null,
                 editingBot = if (target == SubScreenTarget.BOT_CREATE) null else s.editingBot
             )
+        }
+    }
+
+    fun openResearchSubScreen(target: SubScreenTarget) {
+        _state.update { s ->
+            s.copy(
+                activeRoute = KortexRoute.RESEARCH_LAB,
+                activeSubScreen = target,
+                activeSubHub = null
+            )
+        }
+    }
+
+    fun startResearch(query: String, autoBuildSkill: Boolean) {
+        if (query.isBlank() || _state.value.isResearching) return
+        _state.update { it.copy(isResearching = true, researchLogs = emptyList(), activeResearchBrief = null) }
+        viewModelScope.launch {
+            val outcome = ResearchEngine.fetchAndSynthesize(
+                rawQuery = query,
+                onStep = { stepLog ->
+                    _state.update { s -> s.copy(researchLogs = s.researchLogs + stepLog) }
+                }
+            )
+            val savedList = ResearchEngine.persistBriefToVault(
+                getApplication(),
+                outcome.brief,
+                _state.value.researchedBriefs
+            )
+            val savedBrief = savedList.firstOrNull { it.id == outcome.brief.id } ?: outcome.brief.copy(savedToVault = true)
+            _state.update { s ->
+                s.copy(
+                    isResearching = false,
+                    activeResearchBrief = savedBrief,
+                    researchedBriefs = savedList,
+                    blockedTrackers = s.blockedTrackers + outcome.blockedCount,
+                    agentLog = listOf("[RESEARCH] ${outcome.liveSourceLabel} brief indexed: ${savedBrief.subject} (XXH3 ${savedBrief.xxh3Hex.take(8)})") + s.agentLog.take(24),
+                    statusToast = "${outcome.liveSourceLabel}: Brief indexed to researched.mmap"
+                )
+            }
+            if (autoBuildSkill) {
+                forgeSkillFromBrief(savedBrief)
+            }
+        }
+    }
+
+    fun saveResearchBrief(brief: ResearchBrief) {
+        val savedList = ResearchEngine.persistBriefToVault(
+            getApplication(),
+            brief,
+            _state.value.researchedBriefs
+        )
+        _state.update { s ->
+            s.copy(
+                activeResearchBrief = if (s.activeResearchBrief?.id == brief.id) brief.copy(savedToVault = true) else s.activeResearchBrief,
+                researchedBriefs = savedList,
+                statusToast = "Saved '${brief.subject}' to researched.mmap"
+            )
+        }
+    }
+
+    fun forgeSkillFromBrief(brief: ResearchBrief) {
+        val artifact = bridge.compileAndProve(brief.suggestedIrKernel)
+        val forged = ResearchEngine.forgeSkillArtifact(getApplication(), brief, artifact)
+        val updatedBrief = brief.copy(savedToVault = true, forgedSkillName = forged.skillFileName)
+        val updatedVault = ResearchEngine.persistBriefToVault(
+            getApplication(),
+            updatedBrief,
+            _state.value.researchedBriefs
+        )
+        _state.update { s ->
+            s.copy(
+                activeResearchBrief = if (s.activeResearchBrief?.id == brief.id) updatedBrief else s.activeResearchBrief,
+                researchedBriefs = updatedVault,
+                forgedSkills = listOf(forged) + s.forgedSkills.filterNot { it.briefId == brief.id },
+                simHashEntries = bridge.cacheEntryCount(),
+                activeRoute = KortexRoute.RESEARCH_LAB,
+                activeSubScreen = SubScreenTarget.RESEARCH_SKILL_FORGE,
+                activeSubHub = null,
+                agentLog = listOf("[FORGE] Synthesized ${forged.skillFileName} + ${forged.irbBytes}B .irb") + s.agentLog.take(24),
+                statusToast = "Forged ${forged.skillFileName} (${forged.irbBytes}B .irb)"
+            )
+        }
+    }
+
+    fun checkUpstreamVersions() {
+        if (_state.value.isCheckingVersions) return
+        _state.update { it.copy(isCheckingVersions = true) }
+        viewModelScope.launch {
+            val updated = ResearchEngine.checkUpstreamVersions(getApplication(), _state.value.watchdogDeps)
+            val liveCount = updated.count { it.status == "UP TO DATE" || it.status == "UPDATE AVAIL" }
+            _state.update { s ->
+                s.copy(
+                    isCheckingVersions = false,
+                    watchdogDeps = updated,
+                    statusToast = if (liveCount > 0) "Synced $liveCount/${updated.size} upstream releases" else "Offline — showing cached cheat sheet"
+                )
+            }
         }
     }
 

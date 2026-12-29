@@ -49,7 +49,7 @@ enum class KortexRoute(
     RE_LAB("RE LAB", "Unpack apps, games & GGUF", "REVERSE", KortexMagenta, KortexAmber, Icons.Outlined.AutoFixHigh, hasSubHub = true),
     LIVE_SANDBOX("LIVE SANDBOX", "Run games & Wasm previews", "144HZ", KortexEmerald, KortexViolet, Icons.Outlined.Speed),
     AI_BROWSER("AI BROWSER", "Ad-free web & doc scraper", "ADBLOCK", KortexViolet, KortexMagenta, Icons.Outlined.Language),
-    RESEARCH_LAB("RESEARCH LAB", "Web research & skill builder", "LEARN", KortexCyan, KortexAmber, Icons.Outlined.School),
+    RESEARCH_LAB("RESEARCH LAB", "Web research & skill builder", "LEARN", KortexCyan, KortexAmber, Icons.Outlined.School, hasSubHub = true),
     VAULT_SAFETY("VAULT & SAFETY", "API key vault & crash rollback", "ENCRYPT", KortexAmber, KortexEmerald, Icons.Outlined.Lock),
     SKILLS_PLUGINS("SKILLS & PLUGINS", "Cordis extensions & SKILL.md", "CORDIS", KortexEmerald, KortexCyan, Icons.Outlined.Extension),
     ADD_PLUGIN("+ ADD PLUGIN", "Register Cordis extension", "CUSTOM", KortexCyan, KortexViolet, Icons.Outlined.AddBox, isDashed = true)
@@ -67,7 +67,11 @@ enum class SubScreenTarget {
     BOT_CREATE,
     BOT_MY_BOTS,
     BOT_TEMPLATES,
-    BOT_LIVE_LOGS
+    BOT_LIVE_LOGS,
+    RESEARCH_SUBJECT,
+    RESEARCH_SKILL_FORGE,
+    RESEARCH_KNOWLEDGE_VAULT,
+    RESEARCH_VERSION_WATCHDOG
 }
 
 data class SubHubTile(
@@ -98,8 +102,59 @@ fun subHubTilesFor(route: KortexRoute): List<SubHubTile> = when (route) {
         SubHubTile("BOT TEMPLATES", "PRESETS", "1-tap Game Optimizer, Repo Watcher & RE bots", KortexViolet, SubScreenTarget.BOT_TEMPLATES),
         SubHubTile("LIVE BOT LOGS", "TRACE", "Inspect background bot runs & token usage", KortexAmber, SubScreenTarget.BOT_LIVE_LOGS)
     )
+    KortexRoute.RESEARCH_LAB -> listOf(
+        SubHubTile("RESEARCH SUBJECT", "QUERY", "Enter any topic for AI web research & scraping", KortexCyan, SubScreenTarget.RESEARCH_SUBJECT),
+        SubHubTile("SKILL & TOOL FORGE", "SYNTH", "Turn researched topics into SKILL.md & .irb tools", KortexEmerald, SubScreenTarget.RESEARCH_SKILL_FORGE),
+        SubHubTile("KNOWLEDGE VAULT", "MMAP", "Browse researched.mmap & IRIDIUM ISA specs", KortexViolet, SubScreenTarget.RESEARCH_KNOWLEDGE_VAULT),
+        SubHubTile("VERSION WATCHDOG", "SYNC", "Check latest updates for your stack & libraries", KortexAmber, SubScreenTarget.RESEARCH_VERSION_WATCHDOG)
+    )
     else -> emptyList()
 }
+
+data class ResearchToolLog(
+    val id: String,
+    val step: Int,
+    val tool: String,
+    val detail: String,
+    val isWarning: Boolean = false
+)
+
+data class ResearchBrief(
+    val id: String,
+    val subject: String,
+    val sourceUrl: String,
+    val summaryMarkdown: String,
+    val keyFindings: List<String>,
+    val suggestedIrKernel: String,
+    val xxh3Hex: String,
+    val updatedAtLabel: String,
+    val isLiveWeb: Boolean = false,
+    val savedToVault: Boolean = false,
+    val forgedSkillName: String? = null
+)
+
+data class ForgedSkillArtifact(
+    val id: String,
+    val briefId: String,
+    val title: String,
+    val skillFileName: String,
+    val markdownContent: String,
+    val irKernelSource: String,
+    val irbBytes: Int,
+    val gatesPassed: Boolean,
+    val createdAtLabel: String
+)
+
+data class UpstreamDependencyStatus(
+    val id: String,
+    val name: String,
+    val repo: String,
+    val localVersion: String,
+    val latestVersion: String,
+    val status: String,
+    val checkedAtLabel: String,
+    val notes: String
+)
 
 data class CustomBotItem(
     val id: String,
