@@ -1,0 +1,29 @@
+root        ::= ws (table-decl | fn-decl)+ ws
+table-decl  ::= "table" ws ident ws ":mmap" ws uint ("KB" | "MB") ws ":align" ws align-val (ws ":pack")? ws col-decl+
+col-decl    ::= "col" ws ident ws (scalar-type | bit-type) ws
+
+fn-decl     ::= "fn" ws ident (ws param-sigil)+ ws stmt+
+param-sigil ::= ("@" | "%" | "#") [0-9] [fdiuhb] ":" ident
+
+scalar-type ::= "u8" | "i8" | "u16" | "i16" | "u32" | "i32" | "u64" | "i64" | "f16" | "f32" | "f64" | "bool"
+bit-type    ::= "u" [1-9] [0-9]?
+
+stmt        ::= assign-stmt | store-stmt | loop-stmt | call-stmt
+assign-stmt ::= "=" ws reg-sigil ws expr ws
+store-stmt  ::= ("vstore" | "store") ws reg-sigil ws operand ws expr ws
+loop-stmt   ::= ("@stream" ws)? ("@fuse" ws)? ("@unroll" ws uint ws)? "loop" ws reg-sigil ws operand ws operand ws uint ws stmt+
+call-stmt   ::= ("call_ir" | "call_host") ws ident (ws operand)* ws
+
+expr        ::= unary-op | binary-op | ternary-op | load-op | operand
+unary-op    ::= ("vsplat" | "vsqrt" | "vrsqrt" | "vrsqrt~" | "vhsum" | "p0_ld") ws operand
+binary-op   ::= ("vadd" | "vsub" | "vmul" | "vdiv" | "vdiv~" | "vmin" | "vmax" | "vdot" | "add" | "sub" | "mul" | "shl" | "shr" | "and" | "or" | "xor" | "cmp_lt" | "cmp_eq" | "*" | "+" | "-") ws operand ws operand
+ternary-op  ::= ("vfma" | "sel" | "bfx") ws operand ws operand ws operand
+load-op     ::= ("vload" | "load") ws reg-sigil ws operand
+
+operand     ::= reg-sigil | number
+reg-sigil   ::= ("@" | "%" | "#") [0-9] [fdiuhb] (":" ident)?
+ident       ::= [a-zA-Z_][a-zA-Z0-9_]*
+align-val   ::= "4" | "8" | "16" | "32" | "64"
+uint        ::= [0-9]+
+number      ::= "-"? [0-9]+ ("." [0-9]+)?
+ws          ::= ([ \t\n\r] | ";" [^\n]* "\n")*

@@ -1,0 +1,420 @@
+package com.example.core
+
+import android.app.Application
+import android.os.Environment
+import android.speech.tts.TextToSpeech
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+
+data class KortexUiState(
+    val activeRoute: KortexRoute? = null,
+    val activeSubHub: KortexRoute? = null,
+    val telemetry: DeviceTelemetry = DeviceTelemetry(0, 12288, 0, null, "arm64-v8a", 8, false),
+    val irSource: String = IridiumEngine.DEFAULT_PHYSICS_IR,
+    val compileArtifact: CompileArtifact? = null,
+    val simHashEntries: Int = 0,
+    val voiceActive: Boolean = false,
+    val voiceTranscript: String = "Tap orb to speak or run @cmd",
+    val voiceStatusLabel: String = "STANDBY • WHISPER <-> KOKORO",
+    val agentLog: List<String> = listOf(
+        "[CORDIS] Spatiotemporal fiber pool initialized (LIFO guards armed)",
+        "[APOCRYPHA] Page 0 pinned at x28 • 4KB PROT_NONE guard moat active",
+        "[IRIDIUM] 6-Gate verifier ready • zero-copy .irx / .irb pipeline online"
+    ),
+    val terminalLines: List<String> = listOf(
+        "kortex@brain.local:~$ uname -a",
+        "Android arm64-v8a (proot sandbox • -fno-exceptions -fno-rtti)",
+        "Type 'help', 'iridium build', 'simhash', 'page0', 'mem', or 'vault'."
+    ),
+    val models: List<ModelSpecItem> = listOf(
+        ModelSpecItem("qwen2.5-coder-7b-instruct.gguf", "Primary Coder", "Q4_K_M", 4680, false, 18.4f),
+        ModelSpecItem("qwen2.5-0.5b-draft.gguf", "Speculative Draft", "Q8_0", 531, false, 94.2f),
+        ModelSpecItem("all-minilm-l6-v2.gguf", "Dense Reranker", "F16", 46, false, 412.0f),
+        ModelSpecItem("kokoro-82m-v1.0.gguf", "24kHz TTS Voice", "Q8_0", 88, false, 165.0f)
+    ),
+    val discoveredDownloadFiles: List<String> = emptyList(),
+    val gotchas: List<GotchaItem> = listOf(
+        GotchaItem("G-01", "ERR_ALIGN_FAULT", "All vload/vstore pointers must preserve 16B alignment or emit a cold scalar tail loop.", 3, "HIGH"),
+        GotchaItem("G-02", "ERR_ALIAS_VIOLATION", "Never write two mutable @ptr registers targeting overlapping :noalias regions inside @stream loops.", 2, "HIGH"),
+        GotchaItem("G-03", "ERR_DIV_BY_ZERO", "Guard vdiv/vdiv~ denominators or replace with Newton-Raphson vrsqrt~ + epsilon splat.", 1, "MED"),
+        GotchaItem("G-04", "ERR_MEMFD_WX", "Always call __builtin___clear_cache before mapping memfd pages PROT_READ|PROT_EXEC on ARM64.", 4, "CRIT")
+    ),
+    val page0Registers: List<Page0Register> = listOf(
+        Page0Register(0, "dt_fixed", "f32", 0.008f),
+        Page0Register(16, "gravity_y", "f32", -9.81f),
+        Page0Register(32, "drag_coeff", "f32", 0.992f),
+        Page0Register(48, "well_strength", "f32", 180.0f),
+        Page0Register(64, "particle_count", "u32", 160.0f)
+    ),
+    val vaultEntries: List<VaultEntry> = emptyList(),
+    val vaultPreviewMap: Map<String, String> = emptyMap(),
+    val blackBoxSlots: List<BlackBoxSlot> = emptyList(),
+    val symMathExpr: String = "3*x^3 + 2*x^2 - 4.905*x",
+    val symMathResult: SymbolicResult = SymMathEngine.analyze("3*x^3 + 2*x^2 - 4.905*x"),
+    val blockedTrackers: Int = 0,
+    val lastProbeReport: String = "Drop or select a binary/GGUF/APK or probe a sample header.",
+    val statusToast: String? = null
+)
+
+class KortexViewModel(application: Application) : AndroidViewModel(application), TextToSpeech.OnInitListener {
+    private val iridium = IridiumEngine()
+    private val vault = SecretVault(application)
+    private val blackBox = BlackBoxStore(application)
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+
+    private val _state = MutableStateFlow(KortexUiState())
+    val state: StateFlow<KortexUiState> = _state.asStateFlow()
+
+    init {
+        tts = TextToSpeech(application, this)
+        val initialArtifact = iridium.compile(IridiumEngine.DEFAULT_PHYSICS_IR)
+        val initialSlots = blackBox.loadAllSlots()
+        val seededSlots = if (initialSlots.all { it.payloadBytes == 0 }) {
+            listOf(
+                blackBox.writeSlot(0, "BOOT: physics.ir", IridiumEngine.DEFAULT_PHYSICS_IR),
+                initialSlots[1],
+                initialSlots[2],
+                initialSlots[3]
+            )
+        } else {
+            initialSlots
+        }
+        _state.update {
+            it.copy(
+                compileArtifact = initialArtifact,
+                simHashEntries = iridium.cacheEntryCount(),
+                vaultEntries = vault.listEntries(),
+                blackBoxSlots = seededSlots,
+                discoveredDownloadFiles = scanDownloadGguf()
+            )
+        }
+        startTelemetryLoop()
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            tts?.language = Locale.US
+            ttsReady = true
+        }
+    }
+
+    override fun onCleared() {
+        tts?.shutdown()
+        super.onCleared()
+    }
+
+    private fun startTelemetryLoop() {
+        viewModelScope.launch {
+            while (true) {
+                val activeLlmMb = _state.value.models.filter { it.loaded }.sumOf { it.sizeMb.toLong() }
+                val snap = TelemetryMonitor.snapshot(getApplication(), activeLlmMb)
+                _state.update { it.copy(telemetry = snap) }
+                delay(2000L)
+            }
+        }
+    }
+
+    private fun scanDownloadGguf(): List<String> = runCatching {
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (dir != null && dir.exists() && dir.canRead()) {
+            dir.listFiles()?.filter { it.name.endsWith(".gguf", true) || it.name.endsWith(".ir", true) }
+                ?.map { "${it.name} (${it.length() / (1024 * 1024)} MB)" }
+                .orEmpty()
+        } else {
+            emptyList()
+        }
+    }.getOrDefault(emptyList())
+
+    fun refreshDownloads() {
+        val found = scanDownloadGguf()
+        _state.update {
+            it.copy(
+                discoveredDownloadFiles = found,
+                statusToast = if (found.isEmpty()) "No public .gguf files readable — use OpenDocument picker" else "Found ${found.size} file(s)"
+            )
+        }
+    }
+
+    fun registerPickedDocument(name: String, sizeBytes: Long) {
+        val mb = (sizeBytes / (1024L * 1024L)).toInt().coerceAtLeast(1)
+        _state.update { s ->
+            val newModel = if (name.endsWith(".gguf", true)) {
+                s.models + ModelSpecItem(name, "User Imported", "GGUF", mb, false, 24.0f)
+            } else s.models
+            s.copy(
+                models = newModel,
+                discoveredDownloadFiles = (s.discoveredDownloadFiles + "$name ($mb MB)").distinct(),
+                statusToast = "Mounted $name"
+            )
+        }
+    }
+
+    fun openTile(route: KortexRoute) {
+        if (route.hasSubHub) {
+            _state.update { it.copy(activeSubHub = route, activeRoute = null) }
+        } else {
+            _state.update { it.copy(activeRoute = route, activeSubHub = null) }
+        }
+    }
+
+    fun openWorkspaceDirect(route: KortexRoute, presetIr: String? = null) {
+        if (presetIr != null) {
+            updateSource(presetIr)
+            compileNow()
+        }
+        _state.update { it.copy(activeRoute = route, activeSubHub = null) }
+    }
+
+    fun navigateBack() {
+        _state.update { s ->
+            when {
+                s.activeRoute != null && s.activeRoute.hasSubHub -> s.copy(activeRoute = null, activeSubHub = null)
+                s.activeRoute != null -> s.copy(activeRoute = null)
+                s.activeSubHub != null -> s.copy(activeSubHub = null)
+                else -> s
+            }
+        }
+    }
+
+    fun updateSource(newSource: String) {
+        _state.update { it.copy(irSource = newSource) }
+    }
+
+    fun compileNow() {
+        val src = _state.value.irSource
+        val artifact = iridium.compile(src)
+        val newGotcha = if (!artifact.succeeded && artifact.diagnostics.isNotEmpty()) {
+            val diag = artifact.diagnostics.first()
+            GotchaItem(
+                id = "G-%02d".format(_state.value.gotchas.size + 1),
+                code = if (diag.contains("DIV_BY_ZERO")) "ERR_DIV_BY_ZERO" else "ERR_STATIC_PROOF",
+                rule = diag,
+                hits = 1,
+                severity = "HIGH"
+            )
+        } else null
+
+        _state.update { s ->
+            s.copy(
+                compileArtifact = artifact,
+                simHashEntries = iridium.cacheEntryCount(),
+                gotchas = if (newGotcha != null && s.gotchas.none { it.rule == newGotcha.rule }) listOf(newGotcha) + s.gotchas else s.gotchas,
+                agentLog = listOf(
+                    "[IRIDIUM] Compiled ${artifact.instructions.size} SsaInst -> ${artifact.arm64Words.size * 4}B .irb (${if (artifact.cacheHit) "SimHash HIT 0.00ms" else "${artifact.compileMicros}us"})"
+                ) + s.agentLog.take(24),
+                statusToast = if (artifact.succeeded) "6/6 Gates PASS • ${artifact.arm64Words.size * 4}B .irb" else "Gate failure logged to Gotchas DB"
+            )
+        }
+    }
+
+    fun runAgentCommand(rawCmd: String) {
+        val cmd = rawCmd.trim()
+        if (cmd.isEmpty()) return
+        when {
+            cmd.startsWith("@cmd build") -> {
+                compileNow()
+                appendAgentLog("@cmd build -> executed 6-gate compile pipeline")
+            }
+            cmd.startsWith("@cmd snap") -> {
+                saveBlackBoxSnapshot(0, "AGENT: @cmd snap")
+                appendAgentLog("@cmd snap -> CRC32 snapshot persisted in BlackBox slot 0")
+            }
+            cmd.startsWith("@cmd simhash") -> {
+                val count = iridium.cacheEntryCount()
+                appendAgentLog("@cmd simhash -> $count verified kernel(s) pinned in code cache")
+            }
+            cmd.startsWith("@cmd status") -> {
+                val t = _state.value.telemetry
+                appendAgentLog("@cmd status -> RAM ${t.usedRamMb}/${t.totalRamMb}MB | ABI ${t.abiName} | cores=${t.cpuCores}")
+            }
+            else -> appendAgentLog("[AGENT] Parsed directive '$cmd' (ready in local fiber queue)")
+        }
+    }
+
+    private fun appendAgentLog(line: String) {
+        _state.update { it.copy(agentLog = listOf(line) + it.agentLog.take(29)) }
+    }
+
+    fun runTerminalCommand(raw: String) {
+        val cmd = raw.trim()
+        if (cmd.isEmpty()) return
+        val output = when {
+            cmd == "help" -> listOf("Commands: help, uname -a, mem, page0, simhash, iridium build, vault, ls brains, clear")
+            cmd == "clear" -> {
+                _state.update { it.copy(terminalLines = listOf("kortex@brain.local:~$ ")) }
+                return
+            }
+            cmd == "uname -a" -> listOf("Linux kortex-arm64 ${_state.value.telemetry.abiName} ${_state.value.telemetry.cpuCores}c Snapdragon-profile")
+            cmd == "mem" -> {
+                val t = _state.value.telemetry
+                listOf("RAM used=${t.usedRamMb}MB total=${t.totalRamMb}MB llm=${t.llmActiveRamMb}MB blurDisabled=${t.blurDisabled}")
+            }
+            cmd == "page0" -> _state.value.page0Registers.map { "x28+${it.offsetBytes}: ${it.name} (${it.typeName}) = ${it.value}" }
+            cmd == "simhash" -> {
+                val a = _state.value.compileArtifact
+                listOf("entries=${iridium.cacheEntryCount()} latest=${a?.simHashHex?.take(24) ?: "none"}")
+            }
+            cmd == "iridium build" -> {
+                compileNow()
+                val a = _state.value.compileArtifact
+                listOf("compiled insts=${a?.instructions?.size ?: 0} irbBytes=${(a?.arm64Words?.size ?: 0) * 4} pass=${a?.succeeded}")
+            }
+            cmd == "vault" -> {
+                val entries = _state.value.vaultEntries
+                if (entries.isEmpty()) listOf("vault empty (0 sealed handles)")
+                else entries.map { "${it.blindHandle} [${it.scope}] AES-256-GCM" }
+            }
+            cmd == "ls brains" -> listOf("iridium_cache.sim", "iridium_cache.mmap", "blackbox_ring.mmap", "gotchas.db", "ecc_skills.idx")
+            else -> listOf("sh: '$cmd' dispatched in sandboxed mode (try 'help')")
+        }
+        _state.update { it.copy(terminalLines = (it.terminalLines + "kortex@brain.local:~$ $cmd" + output).takeLast(60)) }
+    }
+
+    fun toggleModelLoaded(name: String) {
+        _state.update { s ->
+            val updated = s.models.map { m ->
+                if (m.name == name) m.copy(loaded = !m.loaded) else m
+            }
+            val llmMb = updated.filter { it.loaded }.sumOf { it.sizeMb.toLong() }
+            s.copy(
+                models = updated,
+                telemetry = s.telemetry.copy(llmActiveRamMb = llmMb, blurDisabled = llmMb > 0),
+                statusToast = if (llmMb > 0) "LLM Arbiter: ${llmMb}MB active • RenderEffect blur disabled" else "All models unloaded • glass mode restored"
+            )
+        }
+    }
+
+    fun updatePage0(offsetBytes: Int, newValue: Float) {
+        _state.update { s ->
+            s.copy(
+                page0Registers = s.page0Registers.map { r ->
+                    if (r.offsetBytes == offsetBytes) r.copy(value = newValue) else r
+                }
+            )
+        }
+    }
+
+    fun saveVaultSecret(alias: String, value: String, scope: String) {
+        vault.storeSecret(alias, value, scope).onSuccess { entry ->
+            _state.update { it.copy(vaultEntries = vault.listEntries(), statusToast = "Sealed ${entry.blindHandle}") }
+        }.onFailure { err ->
+            _state.update { it.copy(statusToast = err.message ?: "Failed to seal secret") }
+        }
+    }
+
+    fun deleteVaultSecret(alias: String) {
+        vault.deleteSecret(alias)
+        _state.update { it.copy(vaultEntries = vault.listEntries(), statusToast = "Shredded @sec:$alias") }
+    }
+
+    fun toggleRevealVault(entry: VaultEntry) {
+        val current = _state.value.vaultPreviewMap
+        if (current.containsKey(entry.alias)) {
+            _state.update { it.copy(vaultPreviewMap = current - entry.alias) }
+        } else {
+            val preview = vault.revealMaskedPreview(entry).getOrDefault("DECRYPT_ERR")
+            _state.update { it.copy(vaultPreviewMap = current + (entry.alias to preview)) }
+        }
+    }
+
+    fun saveBlackBoxSnapshot(slot: Int, label: String) {
+        val saved = blackBox.writeSlot(slot, label, _state.value.irSource)
+        _state.update { s ->
+            s.copy(
+                blackBoxSlots = s.blackBoxSlots.map { if (it.slotIndex == saved.slotIndex) saved else it },
+                statusToast = "Saved slot $slot (CRC32 ${saved.checksumHex})"
+            )
+        }
+    }
+
+    fun restoreBlackBoxSlot(slot: BlackBoxSlot) {
+        if (slot.sourceSnapshot.isEmpty() || !slot.healthy) return
+        _state.update { it.copy(irSource = slot.sourceSnapshot, statusToast = "Restored slot ${slot.slotIndex}") }
+        compileNow()
+    }
+
+    fun updateSymMathExpr(expr: String) {
+        _state.update { it.copy(symMathExpr = expr, symMathResult = SymMathEngine.analyze(expr)) }
+    }
+
+    fun trigLutPreview(fnName: String): List<Pair<String, String>> = iridium.generateTrigLutPreview(fnName, 8)
+
+    fun incrementBlockedTracker() {
+        _state.update { it.copy(blockedTrackers = it.blockedTrackers + 1) }
+    }
+
+    fun probeSampleArtifact(kind: String) {
+        val report = when (kind) {
+            "ELF" -> "MAGIC=7F 45 4C 46 (ARM64 ELF) • Sections: .text(NEON), .rodata • Entropy=6.21 bits/B • Ready for lift"
+            "GGUF" -> "MAGIC=GGUF v3 • Quant=Q4_K_M • Fusable blocks: RMSNorm+MatMul+SwiGLU • Target: 15KB .irb"
+            "APK" -> "MAGIC=50 4B 03 04 (ZIP/APK) • Found lib/arm64-v8a/libil2cpp.so • REA evidence queued"
+            else -> "MAGIC=00 61 73 6D (Wasm v1) • SIMD128 detected • Craft Study->Build->Check loop armed"
+        }
+        _state.update { it.copy(lastProbeReport = report) }
+    }
+
+    fun onVoiceTranscript(text: String) {
+        val spokenReply = when {
+            text.contains("compile", true) || text.contains("build", true) -> {
+                compileNow()
+                val a = _state.value.compileArtifact
+                "Compiled ${a?.arm64Words?.size ?: 0} ARM64 instructions with all six gates verified."
+            }
+            text.contains("memory", true) || text.contains("ram", true) -> {
+                val t = _state.value.telemetry
+                "Using ${t.usedRamMb} megabytes of ${t.totalRamMb} total RAM."
+            }
+            text.contains("snapshot", true) -> {
+                saveBlackBoxSnapshot(0, "VOICE SNAP")
+                "BlackBox snapshot saved to slot zero."
+            }
+            else -> "Heard: $text. Ready for compile, snapshot, or memory query."
+        }
+        _state.update {
+            it.copy(
+                voiceActive = false,
+                voiceTranscript = spokenReply,
+                voiceStatusLabel = "KOKORO TTS • 24 kHz READY"
+            )
+        }
+        if (ttsReady) {
+            tts?.speak(spokenReply, TextToSpeech.QUEUE_FLUSH, null, "kortex_orb_reply")
+        }
+    }
+
+    fun setVoiceListening(listening: Boolean) {
+        _state.update {
+            it.copy(
+                voiceActive = listening,
+                voiceStatusLabel = if (listening) "LISTENING • WHISPER STT" else "STANDBY • WHISPER <-> KOKORO"
+            )
+        }
+    }
+
+    fun clearToast() {
+        _state.update { it.copy(statusToast = null) }
+    }
+
+    fun addGotcha(code: String, rule: String) {
+        val cleanCode = code.trim().uppercase().ifEmpty { "ERR_CUSTOM" }
+        val cleanRule = rule.trim()
+        if (cleanRule.isEmpty()) return
+        val item = GotchaItem(
+            id = "G-%02d".format(_state.value.gotchas.size + 1),
+            code = cleanCode,
+            rule = cleanRule,
+            hits = 1,
+            severity = "HIGH"
+        )
+        _state.update { it.copy(gotchas = listOf(item) + it.gotchas, statusToast = "Logged $cleanCode to gotchas.db") }
+    }
+}

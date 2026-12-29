@@ -1,0 +1,20 @@
+[package]
+name = "craft_bridge"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "craft_bridge"
+crate-type = ["staticlib"]
+
+[dependencies]
+# Upstream references wired during CI cross-compilation:
+# craft-anything = { git = "https://github.com/storytold/craft-anything.git" }
+# rea-probe      = { git = "https://github.com/morluto/rea.git" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

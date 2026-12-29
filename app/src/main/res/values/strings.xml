@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">KORTEX IDE</string>
+    <string name="header_brand">KORTEX // BRAIN.LOCAL</string>
+    <string name="voice_orb_desc">KORTEX two-way voice assistant orb</string>
+    <string name="logo_desc">KORTEX IDE neural circuit logo</string>
+    <string name="back_desc">Navigate back</string>
+    <string name="compile_action">COMPILE</string>
+    <string name="verify_action">6-GATE VERIFY</string>
+</resources>

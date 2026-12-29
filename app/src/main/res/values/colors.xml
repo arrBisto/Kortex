@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kortex_obsidian">#FF07090E</color>
+    <color name="kortex_cyan">#FF00F0FF</color>
+    <color name="kortex_surface">#FF0D111A</color>
+    <color name="kortex_logo_bg">#FF060821</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

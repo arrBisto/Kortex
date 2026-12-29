@@ -1,0 +1,6 @@
+{
+  "name": "KORTEX IDE",
+  "description": "Offline-first bare-metal AI development environment and IRIDIUM (.ir/.irx/.irb) ARM64 NEON compiler IDE.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
