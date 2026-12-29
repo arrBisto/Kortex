@@ -98,13 +98,13 @@ fun SubHubScreen(
                                 tint = KortexCyan
                             )
                             Surface(
-                                color = KortexCyanGlow,
+                                color = route.accentColor.copy(alpha = 0.16f),
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
                                     text = tile.metric,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = KortexCyan,
+                                    color = route.accentColor,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )

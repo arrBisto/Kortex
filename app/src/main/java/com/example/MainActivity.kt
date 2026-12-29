@@ -39,14 +39,14 @@ import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.workspaces.AdBlockBrowserScreen
 import com.example.ui.workspaces.AgentControlScreen
+import com.example.ui.workspaces.AiChatScreen
 import com.example.ui.workspaces.Arm64DisasmScreen
 import com.example.ui.workspaces.BlackBoxScreen
 import com.example.ui.workspaces.GotchasScreen
 import com.example.ui.workspaces.HippocampusScreen
-import com.example.ui.workspaces.KnowledgeVaultScreen
+import com.example.ui.workspaces.IdeEditorScreen
 import com.example.ui.workspaces.ModelManagerScreen
 import com.example.ui.workspaces.Page0BlueprintScreen
-import com.example.ui.workspaces.PolyglotEditorScreen
 import com.example.ui.workspaces.ReModelForgeScreen
 import com.example.ui.workspaces.Sandbox144Screen
 import com.example.ui.workspaces.SecretVaultScreen
@@ -155,11 +155,23 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
                             }
                         )
                     }
-                    state.activeRoute == KortexRoute.POLYGLOT_EDITOR -> PolyglotEditorScreen(
+                    state.activeRoute == KortexRoute.AI_CHAT -> AiChatScreen(
                         state = state,
                         onBack = vm::navigateBack,
-                        onSourceChange = vm::updateSource,
-                        onCompile = vm::compileNow
+                        onSendMessage = vm::sendChatMessage,
+                        onApplyCodeToIde = vm::applyCodeToIde,
+                        onAddAttachment = vm::addChatAttachment,
+                        onRemoveAttachment = vm::removeChatAttachment,
+                        onToggleKokoro = vm::toggleKokoroAutoSpeak,
+                        onVoiceMicClick = onOrbClick
+                    )
+                    state.activeRoute == KortexRoute.POLYGLOT_EDITOR -> IdeEditorScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onSelectTab = vm::selectIdeTab,
+                        onCloseTab = vm::closeIdeTab,
+                        onContentChange = vm::updateActiveIdeContent,
+                        onRunProve = vm::compileNow
                     )
                     state.activeRoute == KortexRoute.AGENT_CONTROL -> AgentControlScreen(
                         state = state,
@@ -206,7 +218,7 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
                         state = state,
                         onBack = vm::navigateBack,
                         onProbeSample = vm::probeSampleArtifact,
-                        onLoadForgeKernel = { ir -> vm.openWorkspaceDirect(KortexRoute.POLYGLOT_EDITOR, ir) }
+                        onLoadForgeKernel = { ir -> vm.applyCodeToIde(ir) }
                     )
                     state.activeRoute == KortexRoute.SANDBOX_144 -> Sandbox144Screen(
                         state = state,
@@ -216,10 +228,6 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
                         state = state,
                         onBack = vm::navigateBack,
                         onBlockedTracker = vm::incrementBlockedTracker
-                    )
-                    state.activeRoute == KortexRoute.KNOWLEDGE_VAULT -> KnowledgeVaultScreen(
-                        state = state,
-                        onBack = vm::navigateBack
                     )
                     state.activeRoute == KortexRoute.SECRET_VAULT -> SecretVaultScreen(
                         state = state,

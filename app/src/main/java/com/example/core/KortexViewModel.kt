@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.Locale
 
 data class KortexUiState(
@@ -19,11 +18,16 @@ data class KortexUiState(
     val activeSubHub: KortexRoute? = null,
     val telemetry: DeviceTelemetry = DeviceTelemetry(0, 12288, 0, null, "arm64-v8a", 8, false),
     val irSource: String = IridiumEngine.DEFAULT_PHYSICS_IR,
+    val activeIdeTabName: String = "step.ir",
+    val ideTabs: List<IdeFileTab> = emptyList(),
     val compileArtifact: CompileArtifact? = null,
     val simHashEntries: Int = 0,
     val voiceActive: Boolean = false,
-    val voiceTranscript: String = "Tap orb to speak or run @cmd",
+    val voiceTranscript: String = "Whisper <-> Kokoro Ready",
     val voiceStatusLabel: String = "STANDBY • WHISPER <-> KOKORO",
+    val kokoroAutoSpeak: Boolean = true,
+    val chatMessages: List<ChatMessage> = emptyList(),
+    val pendingAttachments: List<BridgeAttachment> = emptyList(),
     val agentLog: List<String> = listOf(
         "[CORDIS] Spatiotemporal fiber pool initialized (LIFO guards armed)",
         "[APOCRYPHA] Page 0 pinned at x28 • 4KB PROT_NONE guard moat active",
@@ -37,6 +41,7 @@ data class KortexUiState(
     val models: List<ModelSpecItem> = listOf(
         ModelSpecItem("qwen2.5-coder-7b-instruct.gguf", "Primary Coder", "Q4_K_M", 4680, false, 18.4f),
         ModelSpecItem("qwen2.5-0.5b-draft.gguf", "Speculative Draft", "Q8_0", 531, false, 94.2f),
+        ModelSpecItem("gemma-4-e4b-mmproj.gguf", "Vision + Multimodal", "Q4_K_M", 2940, false, 14.8f),
         ModelSpecItem("all-minilm-l6-v2.gguf", "Dense Reranker", "F16", 46, false, 412.0f),
         ModelSpecItem("kokoro-82m-v1.0.gguf", "24kHz TTS Voice", "Q8_0", 88, false, 165.0f)
     ),
@@ -66,6 +71,7 @@ data class KortexUiState(
 
 class KortexViewModel(application: Application) : AndroidViewModel(application), TextToSpeech.OnInitListener {
     private val iridium = IridiumEngine()
+    val bridge = KortexBridge(iridium)
     private val vault = SecretVault(application)
     private val blackBox = BlackBoxStore(application)
     private var tts: TextToSpeech? = null
@@ -76,11 +82,11 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
 
     init {
         tts = TextToSpeech(application, this)
-        val initialArtifact = iridium.compile(IridiumEngine.DEFAULT_PHYSICS_IR)
+        val initialArtifact = bridge.compileAndProve(IridiumEngine.DEFAULT_PHYSICS_IR)
         val initialSlots = blackBox.loadAllSlots()
         val seededSlots = if (initialSlots.all { it.payloadBytes == 0 }) {
             listOf(
-                blackBox.writeSlot(0, "BOOT: physics.ir", IridiumEngine.DEFAULT_PHYSICS_IR),
+                blackBox.writeSlot(0, "BOOT: step.ir", IridiumEngine.DEFAULT_PHYSICS_IR),
                 initialSlots[1],
                 initialSlots[2],
                 initialSlots[3]
@@ -88,13 +94,31 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
         } else {
             initialSlots
         }
+        val initialTabs = listOf(
+            IdeFileTab("step.ir", "ir", IridiumEngine.DEFAULT_PHYSICS_IR),
+            IdeFileTab("enemy.irx", "irx", bridge.formatEnemyIrxDump(initialArtifact), readOnly = true),
+            IdeFileTab("host.cpp", "cpp", bridge.defaultHostCpp())
+        )
+        val welcomeMessages = listOf(
+            ChatMessage(
+                id = "welcome_1",
+                isUser = false,
+                text = "KORTEX AI online. Attach an image for Gemma-4-E4B vision, mount files via StorageBridge, or ask me to generate IRIDIUM (.ir) NEON kernels you can push straight into the VS Code IDE.",
+                codeBlock = IridiumEngine.DEFAULT_PHYSICS_IR,
+                codeLang = "ir",
+                tpsTag = "29.4 t/s",
+                modelTag = "Qwen2.5-Coder-7B + 0.5B Draft"
+            )
+        )
         _state.update {
             it.copy(
                 compileArtifact = initialArtifact,
-                simHashEntries = iridium.cacheEntryCount(),
+                simHashEntries = bridge.cacheEntryCount(),
                 vaultEntries = vault.listEntries(),
                 blackBoxSlots = seededSlots,
-                discoveredDownloadFiles = scanDownloadGguf()
+                discoveredDownloadFiles = scanDownloadGguf(),
+                ideTabs = initialTabs,
+                chatMessages = welcomeMessages
             )
         }
         startTelemetryLoop()
@@ -185,13 +209,74 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
+    fun selectIdeTab(name: String) {
+        val exists = _state.value.ideTabs.any { it.name == name }
+        if (exists) {
+            _state.update { it.copy(activeIdeTabName = name) }
+            return
+        }
+        val extra = when (name) {
+            "forge_q4.ir" -> IdeFileTab("forge_q4.ir", "ir", IridiumEngine.MODEL_FORGE_KERNEL_IR)
+            "clamp.ir" -> IdeFileTab("clamp.ir", "ir", IridiumEngine.BRANCHLESS_SELECT_IR)
+            "enemy.irx" -> IdeFileTab("enemy.irx", "irx", bridge.formatEnemyIrxDump(_state.value.compileArtifact), readOnly = true)
+            "host.cpp" -> IdeFileTab("host.cpp", "cpp", bridge.defaultHostCpp())
+            else -> IdeFileTab(name, "ir", _state.value.irSource)
+        }
+        _state.update { it.copy(ideTabs = it.ideTabs + extra, activeIdeTabName = extra.name) }
+    }
+
+    fun closeIdeTab(name: String) {
+        _state.update { s ->
+            if (s.ideTabs.size <= 1) return@update s
+            val remaining = s.ideTabs.filterNot { it.name == name }
+            val nextActive = if (s.activeIdeTabName == name) remaining.first().name else s.activeIdeTabName
+            s.copy(ideTabs = remaining, activeIdeTabName = nextActive)
+        }
+    }
+
+    fun updateActiveIdeContent(newContent: String) {
+        val activeName = _state.value.activeIdeTabName
+        _state.update { s ->
+            val updatedTabs = s.ideTabs.map { tab ->
+                if (tab.name == activeName && !tab.readOnly) tab.copy(content = newContent) else tab
+            }
+            val nextIr = if (activeName.endsWith(".ir")) newContent else s.irSource
+            s.copy(ideTabs = updatedTabs, irSource = nextIr)
+        }
+    }
+
+    fun applyCodeToIde(code: String) {
+        _state.update { s ->
+            val updatedTabs = s.ideTabs.map { tab ->
+                if (tab.name == "step.ir") tab.copy(content = code) else tab
+            }.let { list ->
+                if (list.any { it.name == "step.ir" }) list else listOf(IdeFileTab("step.ir", "ir", code)) + list
+            }
+            s.copy(
+                irSource = code,
+                ideTabs = updatedTabs,
+                activeIdeTabName = "step.ir",
+                activeRoute = KortexRoute.POLYGLOT_EDITOR,
+                activeSubHub = null,
+                statusToast = "Applied snippet to step.ir"
+            )
+        }
+        compileNow()
+    }
+
     fun updateSource(newSource: String) {
-        _state.update { it.copy(irSource = newSource) }
+        _state.update { s ->
+            val updatedTabs = s.ideTabs.map { tab ->
+                if (tab.name == "step.ir") tab.copy(content = newSource) else tab
+            }
+            s.copy(irSource = newSource, ideTabs = updatedTabs)
+        }
     }
 
     fun compileNow() {
-        val src = _state.value.irSource
-        val artifact = iridium.compile(src)
+        val activeTab = _state.value.ideTabs.firstOrNull { it.name == _state.value.activeIdeTabName }
+        val src = if (activeTab != null && activeTab.name.endsWith(".ir")) activeTab.content else _state.value.irSource
+        val artifact = bridge.compileAndProve(src)
         val newGotcha = if (!artifact.succeeded && artifact.diagnostics.isNotEmpty()) {
             val diag = artifact.diagnostics.first()
             GotchaItem(
@@ -204,15 +289,65 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
         } else null
 
         _state.update { s ->
+            val refreshedTabs = s.ideTabs.map { tab ->
+                if (tab.name == "enemy.irx") tab.copy(content = bridge.formatEnemyIrxDump(artifact)) else tab
+            }
             s.copy(
+                irSource = src,
+                ideTabs = refreshedTabs,
                 compileArtifact = artifact,
-                simHashEntries = iridium.cacheEntryCount(),
+                simHashEntries = bridge.cacheEntryCount(),
                 gotchas = if (newGotcha != null && s.gotchas.none { it.rule == newGotcha.rule }) listOf(newGotcha) + s.gotchas else s.gotchas,
                 agentLog = listOf(
                     "[IRIDIUM] Compiled ${artifact.instructions.size} SsaInst -> ${artifact.arm64Words.size * 4}B .irb (${if (artifact.cacheHit) "SimHash HIT 0.00ms" else "${artifact.compileMicros}us"})"
                 ) + s.agentLog.take(24),
                 statusToast = if (artifact.succeeded) "6/6 Gates PASS • ${artifact.arm64Words.size * 4}B .irb" else "Gate failure logged to Gotchas DB"
             )
+        }
+    }
+
+    fun addChatAttachment(attachment: BridgeAttachment) {
+        _state.update { s ->
+            s.copy(
+                pendingAttachments = s.pendingAttachments + attachment,
+                statusToast = "Attached ${attachment.displayName} -> ${attachment.routeTarget}"
+            )
+        }
+    }
+
+    fun removeChatAttachment(uriString: String) {
+        _state.update { s -> s.copy(pendingAttachments = s.pendingAttachments.filterNot { it.uriString == uriString }) }
+    }
+
+    fun toggleKokoroAutoSpeak() {
+        _state.update { it.copy(kokoroAutoSpeak = !it.kokoroAutoSpeak) }
+    }
+
+    fun sendChatMessage(rawText: String) {
+        val trimmed = rawText.trim()
+        val attachments = _state.value.pendingAttachments
+        if (trimmed.isEmpty() && attachments.isEmpty()) return
+
+        val userMsg = ChatMessage(
+            id = "u_${System.nanoTime()}",
+            isUser = true,
+            text = trimmed.ifEmpty { "Inspect attached ${attachments.size} item(s)." },
+            attachments = attachments
+        )
+        val replyMsg = bridge.buildChatResponse(
+            prompt = userMsg.text,
+            attachments = attachments,
+            lastArtifact = _state.value.compileArtifact,
+            telemetry = _state.value.telemetry
+        )
+        _state.update { s ->
+            s.copy(
+                chatMessages = s.chatMessages + userMsg + replyMsg,
+                pendingAttachments = emptyList()
+            )
+        }
+        if (_state.value.kokoroAutoSpeak && ttsReady) {
+            tts?.speak(replyMsg.text.take(220), TextToSpeech.QUEUE_FLUSH, null, "kortex_chat_tts")
         }
     }
 
@@ -229,7 +364,7 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
                 appendAgentLog("@cmd snap -> CRC32 snapshot persisted in BlackBox slot 0")
             }
             cmd.startsWith("@cmd simhash") -> {
-                val count = iridium.cacheEntryCount()
+                val count = bridge.cacheEntryCount()
                 appendAgentLog("@cmd simhash -> $count verified kernel(s) pinned in code cache")
             }
             cmd.startsWith("@cmd status") -> {
@@ -261,7 +396,7 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
             cmd == "page0" -> _state.value.page0Registers.map { "x28+${it.offsetBytes}: ${it.name} (${it.typeName}) = ${it.value}" }
             cmd == "simhash" -> {
                 val a = _state.value.compileArtifact
-                listOf("entries=${iridium.cacheEntryCount()} latest=${a?.simHashHex?.take(24) ?: "none"}")
+                listOf("entries=${bridge.cacheEntryCount()} latest=${a?.simHashHex?.take(24) ?: "none"}")
             }
             cmd == "iridium build" -> {
                 compileNow()
@@ -338,7 +473,8 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
 
     fun restoreBlackBoxSlot(slot: BlackBoxSlot) {
         if (slot.sourceSnapshot.isEmpty() || !slot.healthy) return
-        _state.update { it.copy(irSource = slot.sourceSnapshot, statusToast = "Restored slot ${slot.slotIndex}") }
+        updateSource(slot.sourceSnapshot)
+        _state.update { it.copy(statusToast = "Restored slot ${slot.slotIndex}") }
         compileNow()
     }
 
@@ -346,7 +482,7 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
         _state.update { it.copy(symMathExpr = expr, symMathResult = SymMathEngine.analyze(expr)) }
     }
 
-    fun trigLutPreview(fnName: String): List<Pair<String, String>> = iridium.generateTrigLutPreview(fnName, 8)
+    fun trigLutPreview(fnName: String): List<Pair<String, String>> = bridge.trigLutPreview(fnName, 8)
 
     fun incrementBlockedTracker() {
         _state.update { it.copy(blockedTrackers = it.blockedTrackers + 1) }
@@ -363,6 +499,11 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun onVoiceTranscript(text: String) {
+        if (_state.value.activeRoute == KortexRoute.AI_CHAT) {
+            sendChatMessage(text)
+            _state.update { it.copy(voiceActive = false, voiceStatusLabel = "KOKORO TTS • 24 kHz READY") }
+            return
+        }
         val spokenReply = when {
             text.contains("compile", true) || text.contains("build", true) -> {
                 compileNow()
