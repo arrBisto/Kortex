@@ -1,17 +1,19 @@
 package com.example.core
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DataObject
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Functions
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
@@ -31,47 +33,78 @@ enum class KortexRoute(
     val accentColor: Color,
     val secondaryAccent: Color,
     val icon: ImageVector,
-    val hasSubHub: Boolean = false
+    val hasSubHub: Boolean = false,
+    val isDashed: Boolean = false
 ) {
-    AI_CHAT("AI CHAT", "Gemma-4 & Qwen2.5", "ONLINE", KortexCyan, KortexEmerald, Icons.Outlined.Forum),
-    POLYGLOT_EDITOR("POLYGLOT IDE", "VS Code Mobile", "VSCODE", KortexEmerald, KortexCyan, Icons.Outlined.Code),
-    AGENT_CONTROL("AGENT @CMD", "Fiber Control", "CORDIS", KortexViolet, KortexCyan, Icons.Outlined.SmartToy, hasSubHub = true),
-    MODEL_MANAGER("MODELS .GGUF", "7B + 0.5B Draft", "Q4_K", KortexAmber, KortexMagenta, Icons.Outlined.Storage),
-    ARM64_DISASM("ARM64 DISASM", "Live .irb Hex", "NEON", KortexMagenta, KortexViolet, Icons.Outlined.Memory),
-    TERMINAL_PTY("KALI PTY", "Rootless proot", "SHELL", KortexCyan, KortexViolet, Icons.Outlined.Terminal),
-    SYMMATH_LAB("SYMMATH LAB", "Calculus + LUT", "MPFR", KortexEmerald, KortexAmber, Icons.Outlined.Functions),
-    GOTCHAS("GOTCHAS DB", "ADD_GOTCHA", "RULES", KortexAmber, KortexCyan, Icons.Outlined.BugReport),
-    HIPPOCAMPUS("HIPPOCAMPUS", "SimHash256 RAG", "MEM", KortexViolet, KortexEmerald, Icons.Outlined.Psychology),
-    PAGE0_BLUEPRINT("PAGE 0", "x28 Globals", "X28", KortexCyan, KortexEmerald, Icons.Outlined.DataObject),
-    RE_MODEL_FORGE("RE + FORGE", "REA / Craft", "REV", KortexMagenta, KortexAmber, Icons.Outlined.AutoFixHigh, hasSubHub = true),
-    SANDBOX_144("144HZ SANDBOX", "NEON Physics", "GPU", KortexEmerald, KortexViolet, Icons.Outlined.Speed),
-    ADBLOCK_BROWSER("AI BROWSER", "Zero-Tracker", "CLEAN", KortexViolet, KortexMagenta, Icons.Outlined.Language),
-    SECRET_VAULT("SECRET VAULT", "Keystore TEE", "AES256", KortexAmber, KortexEmerald, Icons.Outlined.Lock),
-    BLACKBOX("BLACKBOX", "4-Slot msync", "RING", KortexMagenta, KortexCyan, Icons.Outlined.History)
+    AI_CHAT("AI CHAT", "Chat, vision & voice assistant", "ONLINE", KortexCyan, KortexEmerald, Icons.Outlined.Forum),
+    POLYGLOT_EDITOR("POLYGLOT IDE", "Code editor, converter & AST", "HUB", KortexEmerald, KortexCyan, Icons.Outlined.Code, hasSubHub = true),
+    AUTO_AGENT("AUTO AGENT", "AI full-IDE task automation", "AUTONOMOUS", KortexViolet, KortexCyan, Icons.Outlined.SmartToy, hasSubHub = true),
+    LOCAL_MODELS("LOCAL MODELS", "Manage Download/ offline AI", "GGUF", KortexAmber, KortexMagenta, Icons.Outlined.Storage),
+    COMPILER_ASM("COMPILER & ASM", "6-Gate prover & disassembly", "ARM64", KortexMagenta, KortexViolet, Icons.Outlined.Memory),
+    KALI_TERMINAL("KALI TERMINAL", "Rootless Kali shell & tools", "LINUX", KortexCyan, KortexViolet, Icons.Outlined.Terminal),
+    MATHS_LAB("MATHS LAB", "Calculus, physics & equations", "SOLVER", KortexEmerald, KortexAmber, Icons.Outlined.Functions),
+    GOTCHAS("GOTCHAS", "Auto-learned error prevention", "GUARD", KortexAmber, KortexCyan, Icons.Outlined.BugReport),
+    MEMORY_RAG("MEMORY RAG", "Project & code search vault", "NEON", KortexViolet, KortexEmerald, Icons.Outlined.Psychology),
+    BLUEPRINT("BLUEPRINT", "Live specs & task checklist", "TASKS", KortexCyan, KortexEmerald, Icons.Outlined.DataObject),
+    RE_LAB("RE LAB", "Unpack apps, games & GGUF", "REVERSE", KortexMagenta, KortexAmber, Icons.Outlined.AutoFixHigh, hasSubHub = true),
+    LIVE_SANDBOX("LIVE SANDBOX", "Run games & Wasm previews", "144HZ", KortexEmerald, KortexViolet, Icons.Outlined.Speed),
+    AI_BROWSER("AI BROWSER", "Ad-free web & doc scraper", "ADBLOCK", KortexViolet, KortexMagenta, Icons.Outlined.Language),
+    RESEARCH_LAB("RESEARCH LAB", "Web research & skill builder", "LEARN", KortexCyan, KortexAmber, Icons.Outlined.School),
+    VAULT_SAFETY("VAULT & SAFETY", "API key vault & crash rollback", "ENCRYPT", KortexAmber, KortexEmerald, Icons.Outlined.Lock),
+    SKILLS_PLUGINS("SKILLS & PLUGINS", "Cordis extensions & SKILL.md", "CORDIS", KortexEmerald, KortexCyan, Icons.Outlined.Extension),
+    ADD_PLUGIN("+ ADD PLUGIN", "Register Cordis extension", "CUSTOM", KortexCyan, KortexViolet, Icons.Outlined.AddBox, isDashed = true)
+}
+
+enum class SubScreenTarget {
+    IDE_CODE_EDITOR,
+    IDE_CONVERTER,
+    IDE_AST_GRAPH,
+    IDE_PROJECT_FILES,
+    RE_PROBE,
+    RE_CRAFT_CLONER,
+    RE_MODEL_FORGE,
+    RE_SILICON_DIFF,
+    AUTO_AGENT_CONSOLE
 }
 
 data class SubHubTile(
     val label: String,
+    val badge: String,
     val detail: String,
-    val metric: String,
+    val accent: Color,
+    val target: SubScreenTarget,
     val presetIr: String? = null
 )
 
 fun subHubTilesFor(route: KortexRoute): List<SubHubTile> = when (route) {
-    KortexRoute.AGENT_CONTROL -> listOf(
-        SubHubTile("@cmd build", "Run 6-gate compile + fuzz suite", "6/6"),
-        SubHubTile("@cmd snap", "Persist BlackBox slot 0 checkpoint", "CRC"),
-        SubHubTile("@cmd simhash", "Scan cache for 0.00ms reuse", "NEON"),
-        SubHubTile("Open Agent Console", "Autonomous fiber command deck", "LIVE")
+    KortexRoute.POLYGLOT_EDITOR -> listOf(
+        SubHubTile("CODE EDITOR", "VSCODE", "Write & edit code with syntax & symbol bar", KortexCyan, SubScreenTarget.IDE_CODE_EDITOR),
+        SubHubTile("CONVERT TO IRIDIUM", "LIFT", "Translate Python, C++, JS or ASM into .ir", KortexEmerald, SubScreenTarget.IDE_CONVERTER),
+        SubHubTile("AST & CALL GRAPH", "TREE", "Inspect parsed functions & memory tables", KortexViolet, SubScreenTarget.IDE_AST_GRAPH),
+        SubHubTile("PROJECT FILES", "STORAGE", "Browse, create or import phone folders", KortexAmber, SubScreenTarget.IDE_PROJECT_FILES)
     )
-    KortexRoute.RE_MODEL_FORGE -> listOf(
-        SubHubTile("REA Binary Probe", "ELF / APK / GGUF / WASM magic", "READ"),
-        SubHubTile("Craft Study Loop", "Study -> Build -> Check -> Ready", "RUST"),
-        SubHubTile("GGUF Kernel Fuse", "RMSNorm + Q4_K bfx + SwiGLU", "2-5x"),
-        SubHubTile("Open RE + Forge", "Inspect buffer & emit .ir kernel", "LIVE")
+    KortexRoute.RE_LAB -> listOf(
+        SubHubTile("BINARY & APK PROBE", "REA", "Inspect ELF, APK, Unity IL2CPP & GGUF headers", KortexCyan, SubScreenTarget.RE_PROBE),
+        SubHubTile("CLEAN-ROOM CLONER", "CRAFT", "Study -> Build -> Check -> Ready reconstruction", KortexEmerald, SubScreenTarget.RE_CRAFT_CLONER),
+        SubHubTile("AI MODEL FORGE", "GGUF->IR", "Fuse RMSNorm, Q4_K & SwiGLU into .irb", KortexMagenta, SubScreenTarget.RE_MODEL_FORGE, IridiumEngine.MODEL_FORGE_KERNEL_IR),
+        SubHubTile("SILICON LIFT & DIFF", "VERIFY", "64-vector differential fuzz & parity audit", KortexAmber, SubScreenTarget.RE_SILICON_DIFF)
+    )
+    KortexRoute.AUTO_AGENT -> listOf(
+        SubHubTile("@CMD BUILD", "6/6", "Run 6-gate compile + fuzz verification", KortexCyan, SubScreenTarget.AUTO_AGENT_CONSOLE),
+        SubHubTile("@CMD SNAP", "CRC", "Persist BlackBox slot 0 checkpoint", KortexEmerald, SubScreenTarget.AUTO_AGENT_CONSOLE),
+        SubHubTile("@CMD SIMHASH", "NEON", "Scan cache for 0.00ms kernel reuse", KortexViolet, SubScreenTarget.AUTO_AGENT_CONSOLE),
+        SubHubTile("AGENT CONSOLE", "LIVE", "Autonomous fiber command deck", KortexAmber, SubScreenTarget.AUTO_AGENT_CONSOLE)
     )
     else -> emptyList()
 }
+
+data class CordisPluginItem(
+    val id: String,
+    val name: String,
+    val category: String,
+    val enabled: Boolean,
+    val summary: String
+)
 
 data class GotchaItem(
     val id: String,

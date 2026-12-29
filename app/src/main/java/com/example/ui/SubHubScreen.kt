@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -24,15 +26,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.KortexRoute
 import com.example.core.SubHubTile
 import com.example.core.subHubTilesFor
-import com.example.ui.theme.KortexCyan
-import com.example.ui.theme.KortexCyanBorder
-import com.example.ui.theme.KortexCyanGlow
 import com.example.ui.theme.ObsidianGlass
 import com.example.ui.theme.ObsidianGlassSolid
 import com.example.ui.theme.TextPrimary
@@ -70,21 +72,23 @@ fun SubHubScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             itemsIndexed(tiles) { idx, tile ->
+                val shape = RoundedCornerShape(18.dp)
+                val border = Brush.linearGradient(listOf(tile.accent, tile.accent.copy(alpha = 0.45f)))
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(180.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .height(196.dp)
+                        .clip(shape)
+                        .border(1.5.dp, border, shape)
                         .clickable { onSelect(tile) }
                         .testTag("subhub_tile_$idx"),
                     color = if (blurDisabled) ObsidianGlassSolid else ObsidianGlass,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, if (idx == 3) KortexCyan else KortexCyanBorder)
+                    shape = shape
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(16.dp),
+                            .padding(14.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
@@ -95,32 +99,37 @@ fun SubHubScreen(
                             Icon(
                                 imageVector = route.icon,
                                 contentDescription = tile.label,
-                                tint = KortexCyan
+                                tint = tile.accent,
+                                modifier = Modifier.size(34.dp)
                             )
                             Surface(
-                                color = route.accentColor.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(6.dp)
+                                color = tile.accent.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(0.8.dp, tile.accent.copy(alpha = 0.65f))
                             ) {
                                 Text(
-                                    text = tile.metric,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = route.accentColor,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    text = "[${tile.badge}]",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+                                    color = tile.accent,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                 )
                             }
                         }
                         Column {
                             Text(
                                 text = tile.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                                color = TextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = tile.detail,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                                color = TextSecondary,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

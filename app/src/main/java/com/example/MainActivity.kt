@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
-import androidx.core.view.WindowCompat
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -32,30 +31,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.KortexRoute
 import com.example.core.KortexViewModel
+import com.example.core.SubScreenTarget
 import com.example.ui.HomeGridScreen
 import com.example.ui.ObsidianBackdrop
+import com.example.ui.SplashScreen
 import com.example.ui.SubHubScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.workspaces.AdBlockBrowserScreen
+import com.example.ui.workspaces.AddPluginDialog
 import com.example.ui.workspaces.AgentControlScreen
 import com.example.ui.workspaces.AiChatScreen
 import com.example.ui.workspaces.Arm64DisasmScreen
-import com.example.ui.workspaces.BlackBoxScreen
+import com.example.ui.workspaces.AstCallGraphScreen
 import com.example.ui.workspaces.GotchasScreen
 import com.example.ui.workspaces.HippocampusScreen
 import com.example.ui.workspaces.IdeEditorScreen
+import com.example.ui.workspaces.KnowledgeVaultScreen
 import com.example.ui.workspaces.ModelManagerScreen
 import com.example.ui.workspaces.Page0BlueprintScreen
+import com.example.ui.workspaces.PolyglotConverterScreen
+import com.example.ui.workspaces.ProjectFilesScreen
+import com.example.ui.workspaces.ReLabHubScreen
 import com.example.ui.workspaces.ReModelForgeScreen
 import com.example.ui.workspaces.Sandbox144Screen
-import com.example.ui.workspaces.SecretVaultScreen
+import com.example.ui.workspaces.SkillsPluginsScreen
 import com.example.ui.workspaces.SymMathLabScreen
 import com.example.ui.workspaces.TerminalPtyScreen
+import com.example.ui.workspaces.VaultSafetyScreen
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -76,6 +84,11 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    if (state.showSplash) {
+        SplashScreen(onFinished = vm::dismissSplash)
+        return
+    }
 
     LaunchedEffect(state.statusToast) {
         val msg = state.statusToast ?: return@LaunchedEffect
@@ -150,20 +163,60 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 when {
-                    state.activeSubHub != null -> {
-                        val hub = state.activeSubHub!!
-                        SubHubScreen(
-                            route = hub,
-                            blurDisabled = state.telemetry.blurDisabled,
-                            onBack = vm::navigateBack,
-                            onSelect = { tile ->
-                                if (hub == KortexRoute.AGENT_CONTROL && tile.label.startsWith("@cmd")) {
-                                    vm.runAgentCommand(tile.label)
-                                }
-                                vm.openWorkspaceDirect(hub, presetIr = tile.presetIr)
-                            }
-                        )
-                    }
+                    state.activeSubHub == KortexRoute.RE_LAB -> ReLabHubScreen(
+                        blurDisabled = state.telemetry.blurDisabled,
+                        onBack = vm::navigateBack,
+                        onSelect = vm::openSubScreen
+                    )
+                    state.activeSubHub != null -> SubHubScreen(
+                        route = state.activeSubHub!!,
+                        blurDisabled = state.telemetry.blurDisabled,
+                        onBack = vm::navigateBack,
+                        onSelect = vm::openSubScreen
+                    )
+                    state.activeSubScreen == SubScreenTarget.IDE_CODE_EDITOR -> IdeEditorScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onSelectTab = vm::selectIdeTab,
+                        onCloseTab = vm::closeIdeTab,
+                        onContentChange = vm::updateActiveIdeContent,
+                        onRunProve = vm::compileNow,
+                        onCreateFile = vm::createNewFile,
+                        onCreateProject = vm::createNewProject
+                    )
+                    state.activeSubScreen == SubScreenTarget.IDE_CONVERTER -> PolyglotConverterScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onApplyToIde = vm::applyCodeToIde
+                    )
+                    state.activeSubScreen == SubScreenTarget.IDE_AST_GRAPH -> AstCallGraphScreen(
+                        state = state,
+                        onBack = vm::navigateBack
+                    )
+                    state.activeSubScreen == SubScreenTarget.IDE_PROJECT_FILES -> ProjectFilesScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onOpenFile = { name ->
+                            vm.selectIdeTab(name)
+                            vm.openWorkspaceDirect(KortexRoute.POLYGLOT_EDITOR)
+                        },
+                        onImportAttachment = vm::registerPickedDocument
+                    )
+                    state.activeSubScreen == SubScreenTarget.RE_PROBE ||
+                    state.activeSubScreen == SubScreenTarget.RE_CRAFT_CLONER ||
+                    state.activeSubScreen == SubScreenTarget.RE_MODEL_FORGE ||
+                    state.activeSubScreen == SubScreenTarget.RE_SILICON_DIFF -> ReModelForgeScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onProbeSample = vm::probeSampleArtifact,
+                        onLoadForgeKernel = { ir -> vm.applyCodeToIde(ir) }
+                    )
+                    state.activeSubScreen == SubScreenTarget.AUTO_AGENT_CONSOLE ||
+                    state.activeRoute == KortexRoute.AUTO_AGENT -> AgentControlScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onRunCommand = vm::runAgentCommand
+                    )
                     state.activeRoute == KortexRoute.AI_CHAT -> AiChatScreen(
                         state = state,
                         onBack = vm::navigateBack,
@@ -174,38 +227,23 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
                         onToggleKokoro = vm::toggleKokoroAutoSpeak,
                         onVoiceMicClick = onOrbClick
                     )
-                    state.activeRoute == KortexRoute.POLYGLOT_EDITOR -> IdeEditorScreen(
-                        state = state,
-                        onBack = vm::navigateBack,
-                        onSelectTab = vm::selectIdeTab,
-                        onCloseTab = vm::closeIdeTab,
-                        onContentChange = vm::updateActiveIdeContent,
-                        onRunProve = vm::compileNow,
-                        onCreateFile = vm::createNewFile,
-                        onCreateProject = vm::createNewProject
-                    )
-                    state.activeRoute == KortexRoute.AGENT_CONTROL -> AgentControlScreen(
-                        state = state,
-                        onBack = vm::navigateBack,
-                        onRunCommand = vm::runAgentCommand
-                    )
-                    state.activeRoute == KortexRoute.MODEL_MANAGER -> ModelManagerScreen(
+                    state.activeRoute == KortexRoute.LOCAL_MODELS -> ModelManagerScreen(
                         state = state,
                         onBack = vm::navigateBack,
                         onToggleModel = vm::toggleModelLoaded,
                         onRefreshDownloads = vm::refreshDownloads,
                         onPickedDoc = vm::registerPickedDocument
                     )
-                    state.activeRoute == KortexRoute.ARM64_DISASM -> Arm64DisasmScreen(
+                    state.activeRoute == KortexRoute.COMPILER_ASM -> Arm64DisasmScreen(
                         state = state,
                         onBack = vm::navigateBack
                     )
-                    state.activeRoute == KortexRoute.TERMINAL_PTY -> TerminalPtyScreen(
+                    state.activeRoute == KortexRoute.KALI_TERMINAL -> TerminalPtyScreen(
                         state = state,
                         onBack = vm::navigateBack,
                         onSubmit = vm::runTerminalCommand
                     )
-                    state.activeRoute == KortexRoute.SYMMATH_LAB -> SymMathLabScreen(
+                    state.activeRoute == KortexRoute.MATHS_LAB -> SymMathLabScreen(
                         state = state,
                         onBack = vm::navigateBack,
                         onExprChange = vm::updateSymMathExpr,
@@ -216,48 +254,55 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
                         onBack = vm::navigateBack,
                         onAddGotcha = vm::addGotcha
                     )
-                    state.activeRoute == KortexRoute.HIPPOCAMPUS -> HippocampusScreen(
+                    state.activeRoute == KortexRoute.MEMORY_RAG -> HippocampusScreen(
                         state = state,
                         onBack = vm::navigateBack
                     )
-                    state.activeRoute == KortexRoute.PAGE0_BLUEPRINT -> Page0BlueprintScreen(
+                    state.activeRoute == KortexRoute.BLUEPRINT -> Page0BlueprintScreen(
                         state = state,
                         onBack = vm::navigateBack,
                         onUpdateRegister = vm::updatePage0
                     )
-                    state.activeRoute == KortexRoute.RE_MODEL_FORGE -> ReModelForgeScreen(
-                        state = state,
-                        onBack = vm::navigateBack,
-                        onProbeSample = vm::probeSampleArtifact,
-                        onLoadForgeKernel = { ir -> vm.applyCodeToIde(ir) }
-                    )
-                    state.activeRoute == KortexRoute.SANDBOX_144 -> Sandbox144Screen(
+                    state.activeRoute == KortexRoute.LIVE_SANDBOX -> Sandbox144Screen(
                         state = state,
                         onBack = vm::navigateBack
                     )
-                    state.activeRoute == KortexRoute.ADBLOCK_BROWSER -> AdBlockBrowserScreen(
+                    state.activeRoute == KortexRoute.AI_BROWSER -> AdBlockBrowserScreen(
                         state = state,
                         onBack = vm::navigateBack,
                         onBlockedTracker = vm::incrementBlockedTracker
                     )
-                    state.activeRoute == KortexRoute.SECRET_VAULT -> SecretVaultScreen(
+                    state.activeRoute == KortexRoute.RESEARCH_LAB -> KnowledgeVaultScreen(
                         state = state,
-                        onBack = vm::navigateBack,
-                        onStore = vm::saveVaultSecret,
-                        onDelete = vm::deleteVaultSecret,
-                        onToggleReveal = vm::toggleRevealVault
+                        onBack = vm::navigateBack
                     )
-                    state.activeRoute == KortexRoute.BLACKBOX -> BlackBoxScreen(
+                    state.activeRoute == KortexRoute.VAULT_SAFETY -> VaultSafetyScreen(
                         state = state,
                         onBack = vm::navigateBack,
+                        onStoreSecret = vm::saveVaultSecret,
+                        onDeleteSecret = vm::deleteVaultSecret,
+                        onToggleReveal = vm::toggleRevealVault,
                         onSaveSlot = vm::saveBlackBoxSnapshot,
                         onRestoreSlot = vm::restoreBlackBoxSlot
+                    )
+                    state.activeRoute == KortexRoute.SKILLS_PLUGINS -> SkillsPluginsScreen(
+                        state = state,
+                        onBack = vm::navigateBack,
+                        onTogglePlugin = vm::togglePlugin,
+                        onOpenAddPlugin = { vm.setAddPluginDialogVisible(true) }
                     )
                     else -> HomeGridScreen(
                         state = state,
                         onTileClick = vm::openTile,
                         onOrbClick = onOrbClick,
                         onQuickVoiceCommand = vm::onVoiceTranscript
+                    )
+                }
+
+                if (state.showAddPluginDialog) {
+                    AddPluginDialog(
+                        onDismiss = { vm.setAddPluginDialogVisible(false) },
+                        onConfirm = vm::registerPlugin
                     )
                 }
             }

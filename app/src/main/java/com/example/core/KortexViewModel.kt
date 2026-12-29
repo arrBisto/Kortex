@@ -14,14 +14,23 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 data class KortexUiState(
+    val showSplash: Boolean = true,
     val activeRoute: KortexRoute? = null,
     val activeSubHub: KortexRoute? = null,
+    val activeSubScreen: SubScreenTarget? = null,
+    val showAddPluginDialog: Boolean = false,
     val telemetry: DeviceTelemetry = DeviceTelemetry(0, 12288, 0, null, "arm64-v8a", 8, false),
     val irSource: String = IridiumEngine.DEFAULT_PHYSICS_IR,
     val activeProjectName: String = "kortex_core",
     val activeIdeTabName: String = "step.ir",
     val ideTabs: List<IdeFileTab> = emptyList(),
     val explorerFiles: List<IdeWorkspaceFile> = emptyList(),
+    val plugins: List<CordisPluginItem> = listOf(
+        CordisPluginItem("p_cordis", "Cordis Fiber Pool", "RUNTIME", true, "LIFO ResourceGuard & arena allocator"),
+        CordisPluginItem("p_rea", "REA Binary Probe", "PROBE", true, "ELF / APK / Unity IL2CPP / GGUF reader"),
+        CordisPluginItem("p_craft", "Craft-Anything Loop", "RUST", true, "Study -> Build -> Check -> Ready bridge"),
+        CordisPluginItem("p_ecc", "ECC SKILL.md Vault", "SKILL.md", true, "On-demand workflow & AgentShield rules")
+    ),
     val compileArtifact: CompileArtifact? = null,
     val simHashEntries: Int = 0,
     val voiceActive: Boolean = false,
@@ -192,11 +201,39 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
+    fun dismissSplash() {
+        _state.update { it.copy(showSplash = false) }
+    }
+
     fun openTile(route: KortexRoute) {
-        if (route.hasSubHub) {
-            _state.update { it.copy(activeSubHub = route, activeRoute = null) }
-        } else {
-            _state.update { it.copy(activeRoute = route, activeSubHub = null) }
+        when {
+            route == KortexRoute.ADD_PLUGIN -> _state.update { it.copy(showAddPluginDialog = true) }
+            route.hasSubHub -> _state.update { it.copy(activeSubHub = route, activeRoute = null, activeSubScreen = null) }
+            else -> _state.update { it.copy(activeRoute = route, activeSubHub = null, activeSubScreen = null) }
+        }
+    }
+
+    fun openSubScreen(tile: SubHubTile) {
+        if (tile.target == SubScreenTarget.AUTO_AGENT_CONSOLE && tile.label.startsWith("@CMD")) {
+            runAgentCommand(tile.label.lowercase())
+        }
+        if (tile.presetIr != null) {
+            updateSource(tile.presetIr)
+            compileNow()
+        }
+        _state.update { s ->
+            val parentRoute = when (tile.target) {
+                SubScreenTarget.IDE_CODE_EDITOR,
+                SubScreenTarget.IDE_CONVERTER,
+                SubScreenTarget.IDE_AST_GRAPH,
+                SubScreenTarget.IDE_PROJECT_FILES -> KortexRoute.POLYGLOT_EDITOR
+                SubScreenTarget.RE_PROBE,
+                SubScreenTarget.RE_CRAFT_CLONER,
+                SubScreenTarget.RE_MODEL_FORGE,
+                SubScreenTarget.RE_SILICON_DIFF -> KortexRoute.RE_LAB
+                SubScreenTarget.AUTO_AGENT_CONSOLE -> KortexRoute.AUTO_AGENT
+            }
+            s.copy(activeRoute = parentRoute, activeSubScreen = tile.target, activeSubHub = null)
         }
     }
 
@@ -205,17 +242,46 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
             updateSource(presetIr)
             compileNow()
         }
-        _state.update { it.copy(activeRoute = route, activeSubHub = null) }
+        val target = if (route == KortexRoute.POLYGLOT_EDITOR) SubScreenTarget.IDE_CODE_EDITOR else null
+        _state.update { it.copy(activeRoute = route, activeSubHub = null, activeSubScreen = target) }
     }
 
     fun navigateBack() {
         _state.update { s ->
             when {
-                s.activeRoute != null && s.activeRoute.hasSubHub -> s.copy(activeRoute = null, activeSubHub = null)
-                s.activeRoute != null -> s.copy(activeRoute = null)
+                s.activeSubScreen != null && s.activeRoute?.hasSubHub == true ->
+                    s.copy(activeSubScreen = null, activeSubHub = s.activeRoute, activeRoute = null)
+                s.activeRoute != null -> s.copy(activeRoute = null, activeSubScreen = null)
                 s.activeSubHub != null -> s.copy(activeSubHub = null)
                 else -> s
             }
+        }
+    }
+
+    fun setAddPluginDialogVisible(visible: Boolean) {
+        _state.update { it.copy(showAddPluginDialog = visible) }
+    }
+
+    fun togglePlugin(id: String) {
+        _state.update { s ->
+            s.copy(plugins = s.plugins.map { if (it.id == id) it.copy(enabled = !it.enabled) else it })
+        }
+    }
+
+    fun registerPlugin(name: String, category: String, summary: String) {
+        val item = CordisPluginItem(
+            id = "p_${System.nanoTime()}",
+            name = name,
+            category = category.uppercase(),
+            enabled = true,
+            summary = summary
+        )
+        _state.update { s ->
+            s.copy(
+                plugins = listOf(item) + s.plugins,
+                showAddPluginDialog = false,
+                statusToast = "Registered plugin '$name'"
+            )
         }
     }
 
@@ -309,6 +375,7 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
                 ideTabs = updatedTabs,
                 activeIdeTabName = "step.ir",
                 activeRoute = KortexRoute.POLYGLOT_EDITOR,
+                activeSubScreen = SubScreenTarget.IDE_CODE_EDITOR,
                 activeSubHub = null,
                 statusToast = "Applied snippet to step.ir"
             )
