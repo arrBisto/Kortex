@@ -37,6 +37,13 @@ data class IdeFileTab(
     val readOnly: Boolean = false
 )
 
+data class IdeWorkspaceFile(
+    val name: String,
+    val description: String,
+    val content: String,
+    val readOnly: Boolean = false
+)
+
 /**
  * Resolves user-selected documents, folders, and images via Android Storage Access Framework
  * without requesting broad storage permissions.
@@ -204,4 +211,78 @@ class KortexBridge(private val iridium: IridiumEngine) {
             return kortex_iridium_exec_memfd(words, emitted, nullptr, x_buf, y_buf, lanes);
         }
     """.trimIndent()
+
+    fun starterContentFor(fileName: String): String = when {
+        fileName.endsWith(".ir") -> """
+            ; IRIDIUM kernel — $fileName
+            fn kernel @0f:in @0f:out %0f:gain %2i:n
+              = #0f vsplat %0f:gain
+              @stream @unroll 4
+              loop %3i 0 %2i:n 4
+                = #1f vload @0f:in %3i
+                = #2f vmul #1f #0f
+                vstore @0f:out %3i #2f
+        """.trimIndent()
+        fileName.endsWith(".irx") -> "; Packed 16-byte KortexSsaInst (.irx) — $fileName\n; Compile an .ir kernel to populate binary dump\n"
+        fileName.endsWith(".cpp") -> """
+            // C++20 (-fno-exceptions -fno-rtti) — $fileName
+            #include "kortex/kortex_c.h"
+            #include <cstdint>
+
+            extern "C" int32_t module_entry(void* page0) {
+                (void)page0;
+                return KORTEX_OK;
+            }
+        """.trimIndent()
+        fileName.endsWith(".py") -> "# Python host bridge — $fileName\nimport mmap\n\ndef map_page0(path: str):\n    with open(path, 'r+b') as f:\n        return mmap.mmap(f.fileno(), 4096)\n"
+        fileName.endsWith(".kt") -> "package com.arrbisto.kortex\n\n// Kotlin bridge — $fileName\nobject GeneratedBridge {\n    const val MODULE = \"$fileName\"\n}\n"
+        fileName.endsWith(".md") -> "# $fileName\n\nNotes and verification specs for this KORTEX workspace.\n"
+        else -> "; $fileName\n"
+    }
+
+    fun initializeProject(
+        context: Context,
+        projectName: String,
+        targetType: String
+    ): Pair<String, List<IdeWorkspaceFile>> {
+        val cleanName = projectName.trim().replace(Regex("""[^a-zA-Z0-9_-]+"""), "_").ifBlank { "kortex_project" }
+        val projDir = java.io.File(context.filesDir, "kortex_workspaces/$cleanName").apply { mkdirs() }
+
+        val mainFile = when (targetType) {
+            "144Hz Game" -> IdeWorkspaceFile(
+                name = "${cleanName}_sim.ir",
+                description = "144Hz Game SoA physics kernel",
+                content = IridiumEngine.DEFAULT_PHYSICS_IR
+            )
+            "WebAssembly App" -> IdeWorkspaceFile(
+                name = "${cleanName}_wasm.ir",
+                description = "wasm32-simd128 target kernel",
+                content = IridiumEngine.BRANCHLESS_SELECT_IR
+            )
+            "Polyglot Lift" -> IdeWorkspaceFile(
+                name = "${cleanName}_lift.cpp",
+                description = "C++20 lifted host bridge",
+                content = defaultHostCpp()
+            )
+            else -> IdeWorkspaceFile(
+                name = "${cleanName}.ir",
+                description = "IRIDIUM NEON kernel",
+                content = IridiumEngine.MODEL_FORGE_KERNEL_IR
+            )
+        }
+        val readme = IdeWorkspaceFile(
+            name = "PROJECT.md",
+            description = "$targetType manifest",
+            content = "# $cleanName\n\n- Target: $targetType\n- Compiler: IRIDIUM (-fno-exceptions -fno-rtti)\n- Verification: 6-Gate Prover + Unicorn Fuzz\n"
+        )
+        listOf(mainFile, readme).forEach { f ->
+            runCatching { java.io.File(projDir, f.name).writeText(f.content) }
+        }
+        return cleanName to listOf(mainFile, readme)
+    }
+
+    fun writeWorkspaceFile(context: Context, projectName: String, file: IdeWorkspaceFile) {
+        val projDir = java.io.File(context.filesDir, "kortex_workspaces/$projectName").apply { mkdirs() }
+        runCatching { java.io.File(projDir, file.name).writeText(file.content) }
+    }
 }

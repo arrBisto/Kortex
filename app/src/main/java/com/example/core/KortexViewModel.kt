@@ -18,8 +18,10 @@ data class KortexUiState(
     val activeSubHub: KortexRoute? = null,
     val telemetry: DeviceTelemetry = DeviceTelemetry(0, 12288, 0, null, "arm64-v8a", 8, false),
     val irSource: String = IridiumEngine.DEFAULT_PHYSICS_IR,
+    val activeProjectName: String = "kortex_core",
     val activeIdeTabName: String = "step.ir",
     val ideTabs: List<IdeFileTab> = emptyList(),
+    val explorerFiles: List<IdeWorkspaceFile> = emptyList(),
     val compileArtifact: CompileArtifact? = null,
     val simHashEntries: Int = 0,
     val voiceActive: Boolean = false,
@@ -99,6 +101,13 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
             IdeFileTab("enemy.irx", "irx", bridge.formatEnemyIrxDump(initialArtifact), readOnly = true),
             IdeFileTab("host.cpp", "cpp", bridge.defaultHostCpp())
         )
+        val initialExplorer = listOf(
+            IdeWorkspaceFile("step.ir", "4-wide NEON physics", IridiumEngine.DEFAULT_PHYSICS_IR),
+            IdeWorkspaceFile("enemy.irx", "16B packed SSA dump", bridge.formatEnemyIrxDump(initialArtifact), readOnly = true),
+            IdeWorkspaceFile("host.cpp", "C++20 kortex_c.h ABI", bridge.defaultHostCpp()),
+            IdeWorkspaceFile("forge_q4.ir", "Fused Q4_K kernel", IridiumEngine.MODEL_FORGE_KERNEL_IR),
+            IdeWorkspaceFile("clamp.ir", "Branchless BSL clamp", IridiumEngine.BRANCHLESS_SELECT_IR)
+        )
         val welcomeMessages = listOf(
             ChatMessage(
                 id = "welcome_1",
@@ -118,6 +127,7 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
                 blackBoxSlots = seededSlots,
                 discoveredDownloadFiles = scanDownloadGguf(),
                 ideTabs = initialTabs,
+                explorerFiles = initialExplorer,
                 chatMessages = welcomeMessages
             )
         }
@@ -215,14 +225,56 @@ class KortexViewModel(application: Application) : AndroidViewModel(application),
             _state.update { it.copy(activeIdeTabName = name) }
             return
         }
-        val extra = when (name) {
-            "forge_q4.ir" -> IdeFileTab("forge_q4.ir", "ir", IridiumEngine.MODEL_FORGE_KERNEL_IR)
-            "clamp.ir" -> IdeFileTab("clamp.ir", "ir", IridiumEngine.BRANCHLESS_SELECT_IR)
-            "enemy.irx" -> IdeFileTab("enemy.irx", "irx", bridge.formatEnemyIrxDump(_state.value.compileArtifact), readOnly = true)
-            "host.cpp" -> IdeFileTab("host.cpp", "cpp", bridge.defaultHostCpp())
-            else -> IdeFileTab(name, "ir", _state.value.irSource)
+        val fromTree = _state.value.explorerFiles.firstOrNull { it.name == name }
+        val extra = if (fromTree != null) {
+            val lang = name.substringAfterLast('.', "ir")
+            IdeFileTab(fromTree.name, lang, fromTree.content, readOnly = fromTree.readOnly)
+        } else {
+            IdeFileTab(name, name.substringAfterLast('.', "ir"), _state.value.irSource)
         }
         _state.update { it.copy(ideTabs = it.ideTabs + extra, activeIdeTabName = extra.name) }
+    }
+
+    fun createNewFile(rawName: String, extension: String) {
+        val base = rawName.trim().substringBefore('.').replace(Regex("""[^a-zA-Z0-9_-]+"""), "_")
+        if (base.isBlank()) return
+        val ext = if (extension.startsWith(".")) extension else ".$extension"
+        val fileName = "$base$ext"
+        val content = bridge.starterContentFor(fileName)
+        val desc = "${ext.removePrefix(".").uppercase()} workspace file"
+        val newEntry = IdeWorkspaceFile(fileName, desc, content)
+        bridge.writeWorkspaceFile(getApplication(), _state.value.activeProjectName, newEntry)
+
+        _state.update { s ->
+            val updatedTree = (s.explorerFiles.filterNot { it.name == fileName }) + newEntry
+            val newTab = IdeFileTab(fileName, ext.removePrefix("."), content)
+            val updatedTabs = (s.ideTabs.filterNot { it.name == fileName }) + newTab
+            s.copy(
+                explorerFiles = updatedTree,
+                ideTabs = updatedTabs,
+                activeIdeTabName = fileName,
+                irSource = if (ext == ".ir") content else s.irSource,
+                statusToast = "Created $fileName"
+            )
+        }
+    }
+
+    fun createNewProject(rawName: String, targetType: String) {
+        val (cleanName, files) = bridge.initializeProject(getApplication(), rawName, targetType)
+        val firstFile = files.first()
+        val firstTab = IdeFileTab(firstFile.name, firstFile.name.substringAfterLast('.', "ir"), firstFile.content)
+        val tabs = files.map { IdeFileTab(it.name, it.name.substringAfterLast('.', "ir"), it.content, it.readOnly) }
+        _state.update { s ->
+            s.copy(
+                activeProjectName = cleanName,
+                explorerFiles = files,
+                ideTabs = tabs,
+                activeIdeTabName = firstTab.name,
+                irSource = if (firstFile.name.endsWith(".ir")) firstFile.content else s.irSource,
+                agentLog = listOf("[WORKSPACE] Initialized $cleanName ($targetType) with ${files.size} files") + s.agentLog.take(24),
+                statusToast = "Project '$cleanName' ready ($targetType)"
+            )
+        }
     }
 
     fun closeIdeTab(name: String) {

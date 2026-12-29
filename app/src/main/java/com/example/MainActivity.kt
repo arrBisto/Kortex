@@ -14,9 +14,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.core.view.WindowCompat
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -57,6 +61,7 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
@@ -135,10 +140,14 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = ObsidianVoid,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
-        ObsidianBackdrop(modifier = Modifier.padding(innerPadding)) {
+        ObsidianBackdrop(
+            modifier = Modifier
+                .padding(innerPadding)
+                .imePadding()
+        ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 when {
                     state.activeSubHub != null -> {
@@ -171,7 +180,9 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
                         onSelectTab = vm::selectIdeTab,
                         onCloseTab = vm::closeIdeTab,
                         onContentChange = vm::updateActiveIdeContent,
-                        onRunProve = vm::compileNow
+                        onRunProve = vm::compileNow,
+                        onCreateFile = vm::createNewFile,
+                        onCreateProject = vm::createNewProject
                     )
                     state.activeRoute == KortexRoute.AGENT_CONTROL -> AgentControlScreen(
                         state = state,

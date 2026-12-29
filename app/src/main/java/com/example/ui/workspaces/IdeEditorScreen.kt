@@ -9,14 +9,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,13 +29,18 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,13 +48,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +77,7 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.KortexUiState
@@ -77,6 +86,8 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.KortexAmber
 import com.example.ui.theme.KortexCrimson
 import com.example.ui.theme.KortexCyan
+import com.example.ui.theme.KortexCyanBorder
+import com.example.ui.theme.KortexCyanGlow
 import com.example.ui.theme.KortexEmerald
 import com.example.ui.theme.KortexMagenta
 import com.example.ui.theme.KortexViolet
@@ -142,6 +153,7 @@ private enum class IdeDrawerTab(val label: String) {
     OUTPUT("OUTPUT")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IdeEditorScreen(
     state: KortexUiState,
@@ -149,7 +161,9 @@ fun IdeEditorScreen(
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onContentChange: (String) -> Unit,
-    onRunProve: () -> Unit
+    onRunProve: () -> Unit,
+    onCreateFile: (String, String) -> Unit,
+    onCreateProject: (String, String) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -178,15 +192,17 @@ fun IdeEditorScreen(
     val undoStack = remember(state.activeIdeTabName) { mutableStateListOf<String>() }
     var bottomExpanded by remember { mutableStateOf(false) }
     var bottomTab by remember { mutableStateOf(IdeDrawerTab.PROVER) }
+    var showNewFileDialog by remember { mutableStateOf(false) }
+    var showNewProjectDialog by remember { mutableStateOf(false) }
     val highlighter = remember { IridiumHighlightTransformation() }
 
-    val explorerFiles = listOf(
-        "step.ir" to "4-wide NEON physics",
-        "enemy.irx" to "16B packed SSA dump",
-        "host.cpp" to "C++20 kortex_c.h ABI",
-        "forge_q4.ir" to "Fused Q4_K kernel",
-        "clamp.ir" to "Branchless BSL clamp"
-    )
+    // Automatically collapse bottom drawer when soft keyboard opens so editor + symbol bar stay visible
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) {
+            bottomExpanded = false
+        }
+    }
 
     fun insertToken(tok: String) {
         if (activeTab?.readOnly == true) return
@@ -207,47 +223,114 @@ fun IdeEditorScreen(
             ModalDrawerSheet(
                 drawerContainerColor = VsCodeTabBar,
                 drawerContentColor = TextPrimary,
-                modifier = Modifier.width(260.dp)
+                modifier = Modifier.width(276.dp)
             ) {
                 Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Outlined.Folder, contentDescription = "Explorer", tint = KortexCyan)
-                        Text("KORTEX EXPLORER", style = MaterialTheme.typography.labelLarge, color = KortexCyan)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("KORTEX EXPLORER", style = MaterialTheme.typography.labelLarge, color = KortexCyan)
+                            Text(
+                                text = state.activeProjectName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = HairlineBorder)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    explorerFiles.forEach { (fileName, desc) ->
-                        val isOpen = fileName == state.activeIdeTabName
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Two prominent cyan-bordered action buttons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Surface(
-                            color = if (isOpen) VsCodeActiveLine else Color.Transparent,
-                            shape = RoundedCornerShape(8.dp),
+                            color = KortexCyanGlow,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.2.dp, KortexCyan),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    onSelectTab(fileName)
-                                    scope.launch { drawerState.close() }
-                                }
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showNewFileDialog = true }
+                                .testTag("drawer_new_file_button")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.Center
                             ) {
-                                Icon(
-                                    Icons.Outlined.Description,
-                                    contentDescription = fileName,
-                                    tint = when {
-                                        fileName.endsWith(".ir") -> KortexCyan
-                                        fileName.endsWith(".irx") -> KortexViolet
-                                        else -> KortexEmerald
-                                    },
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Column {
-                                    Text(fileName, style = MaterialTheme.typography.labelLarge, color = if (isOpen) KortexCyan else TextPrimary)
-                                    Text(desc, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                Icon(Icons.Outlined.Add, contentDescription = "New File", tint = KortexCyan, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("+ NEW FILE", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 8.5.sp), color = KortexCyan, maxLines = 1)
+                            }
+                        }
+                        Surface(
+                            color = KortexCyanGlow,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.2.dp, KortexCyan),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showNewProjectDialog = true }
+                                .testTag("drawer_new_project_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Outlined.CreateNewFolder, contentDescription = "New Project", tint = KortexCyan, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("NEW PROJ", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 8.5.sp), color = KortexCyan, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = HairlineBorder)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(state.explorerFiles, key = { it.name }) { file ->
+                            val isOpen = file.name == state.activeIdeTabName
+                            Surface(
+                                color = if (isOpen) VsCodeActiveLine else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        onSelectTab(file.name)
+                                        scope.launch { drawerState.close() }
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Description,
+                                        contentDescription = file.name,
+                                        tint = when {
+                                            file.name.endsWith(".ir") -> KortexCyan
+                                            file.name.endsWith(".irx") -> KortexViolet
+                                            file.name.endsWith(".cpp") -> KortexEmerald
+                                            file.name.endsWith(".py") -> KortexAmber
+                                            file.name.endsWith(".kt") -> KortexMagenta
+                                            else -> TextSecondary
+                                        },
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column {
+                                        Text(file.name, style = MaterialTheme.typography.labelLarge, color = if (isOpen) KortexCyan else TextPrimary)
+                                        Text(file.description, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                    }
                                 }
                             }
                         }
@@ -256,11 +339,11 @@ fun IdeEditorScreen(
             }
         }
     ) {
+        // NOTE: imePadding() is applied once on the outer root container in MainActivity.kt
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(VsCodeBackground)
-                .imePadding()
         ) {
             // Top bar: Hamburger + Back + Scrollable Open File Tabs + Green RUN/PROVE button
             Surface(color = VsCodeTabBar, modifier = Modifier.fillMaxWidth()) {
@@ -330,7 +413,7 @@ fun IdeEditorScreen(
                             .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 onRunProve()
-                                bottomExpanded = true
+                                bottomExpanded = !imeVisible
                                 bottomTab = IdeDrawerTab.PROVER
                             }
                             .testTag("ide_run_prove_button")
@@ -368,7 +451,6 @@ fun IdeEditorScreen(
                     .fillMaxWidth()
                     .verticalScroll(vScroll)
             ) {
-                // Gutter line numbers
                 Column(
                     modifier = Modifier
                         .width(42.dp)
@@ -397,14 +479,12 @@ fun IdeEditorScreen(
                     }
                 }
 
-                // Editable syntax-highlighted code canvas
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .horizontalScroll(hScroll)
                         .padding(vertical = 10.dp, horizontal = 8.dp)
                 ) {
-                    // Active-line highlight band
                     Column {
                         repeat(lines.size) { idx ->
                             Box(
@@ -443,7 +523,7 @@ fun IdeEditorScreen(
                 }
             }
 
-            // Quick-Symbol Accessory Bar docked above soft keyboard
+            // Quick-Symbol Accessory Bar docked directly above soft keyboard
             Surface(color = VsCodeTabBar, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -488,7 +568,7 @@ fun IdeEditorScreen(
                 }
             }
 
-            // Collapsible Bottom Drawer (6-GATE PROVER, ARM64 DISASM, GOTCHAS, OUTPUT)
+            // Collapsible Bottom Drawer (auto-collapsed while soft keyboard is visible)
             HorizontalDivider(color = KortexCyan.copy(alpha = 0.35f))
             Surface(color = VsCodeGutter, modifier = Modifier.fillMaxWidth()) {
                 Column {
@@ -530,7 +610,7 @@ fun IdeEditorScreen(
                         )
                     }
 
-                    AnimatedVisibility(visible = bottomExpanded) {
+                    AnimatedVisibility(visible = bottomExpanded && !imeVisible) {
                         val artifact = state.compileArtifact
                         LazyColumn(
                             modifier = Modifier
@@ -603,4 +683,174 @@ fun IdeEditorScreen(
             }
         }
     }
+
+    if (showNewFileDialog) {
+        NewFileDialog(
+            onDismiss = { showNewFileDialog = false },
+            onConfirm = { name, ext ->
+                onCreateFile(name, ext)
+                showNewFileDialog = false
+                scope.launch { drawerState.close() }
+            }
+        )
+    }
+
+    if (showNewProjectDialog) {
+        NewProjectDialog(
+            onDismiss = { showNewProjectDialog = false },
+            onConfirm = { name, target ->
+                onCreateProject(name, target)
+                showNewProjectDialog = false
+                scope.launch { drawerState.close() }
+            }
+        )
+    }
+}
+
+@Composable
+private fun NewFileDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit
+) {
+    var fileName by remember { mutableStateOf("") }
+    var selectedExt by remember { mutableStateOf(".ir") }
+    val extensions = listOf(".ir", ".irx", ".cpp", ".py", ".kt", ".md")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        titleContentColor = KortexCyan,
+        textContentColor = TextPrimary,
+        title = {
+            Text("+ NEW FILE", style = MaterialTheme.typography.titleLarge, color = KortexCyan)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = fileName,
+                    onValueChange = { fileName = it },
+                    label = { Text("Filename (without extension)", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = KortexCyan,
+                        unfocusedBorderColor = HairlineBorder,
+                        focusedContainerColor = ObsidianVoid,
+                        unfocusedContainerColor = ObsidianVoid,
+                        cursorColor = KortexCyan
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("new_file_name_input")
+                )
+                Text("EXTENSION", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    extensions.forEach { ext ->
+                        val active = ext == selectedExt
+                        Surface(
+                            color = if (active) KortexCyanGlow else ObsidianVoid,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (active) KortexCyan else HairlineBorder),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { selectedExt = ext }
+                        ) {
+                            Text(
+                                text = ext,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (active) KortexCyan else TextSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(fileName.ifBlank { "kernel" }, selectedExt) },
+                colors = ButtonDefaults.buttonColors(containerColor = KortexCyan, contentColor = ObsidianVoid),
+                modifier = Modifier.testTag("confirm_new_file_button")
+            ) {
+                Text("CREATE", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CANCEL", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun NewProjectDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit
+) {
+    var projectName by remember { mutableStateOf("") }
+    var selectedTarget by remember { mutableStateOf("IRIDIUM Kernel") }
+    val targets = listOf("IRIDIUM Kernel", "144Hz Game", "WebAssembly App", "Polyglot Lift")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        titleContentColor = KortexCyan,
+        textContentColor = TextPrimary,
+        title = {
+            Text("+ NEW PROJECT", style = MaterialTheme.typography.titleLarge, color = KortexCyan)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = projectName,
+                    onValueChange = { projectName = it },
+                    label = { Text("Project name", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = KortexCyan,
+                        unfocusedBorderColor = HairlineBorder,
+                        focusedContainerColor = ObsidianVoid,
+                        unfocusedContainerColor = ObsidianVoid,
+                        cursorColor = KortexCyan
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("new_project_name_input")
+                )
+                Text("TARGET TYPE", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                targets.forEach { target ->
+                    val active = target == selectedTarget
+                    Surface(
+                        color = if (active) KortexCyanGlow else ObsidianVoid,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (active) KortexCyan else HairlineBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { selectedTarget = target }
+                    ) {
+                        Text(
+                            text = target,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (active) KortexCyan else TextSecondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(projectName.ifBlank { "kortex_app" }, selectedTarget) },
+                colors = ButtonDefaults.buttonColors(containerColor = KortexCyan, contentColor = ObsidianVoid),
+                modifier = Modifier.testTag("confirm_new_project_button")
+            ) {
+                Text("INITIALIZE", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CANCEL", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+            }
+        }
+    )
 }

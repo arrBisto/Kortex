@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -346,7 +347,7 @@ private fun NeonFrostedTile(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(126.dp)
+            .aspectRatio(1.12f)
             .clip(cardShape)
             .border(1.5.dp, borderBrush, cardShape)
             .clickable(onClick = onClick)
@@ -355,23 +356,23 @@ private fun NeonFrostedTile(
         shape = cardShape
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Subtle corner neon bloom
+            // Subtle neon center bloom
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(route.accentColor.copy(alpha = 0.16f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.45f),
-                        radius = size.minDimension * 0.68f
+                        colors = listOf(route.accentColor.copy(alpha = 0.18f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.46f),
+                        radius = size.minDimension * 0.72f
                     ),
-                    radius = size.minDimension * 0.68f,
-                    center = Offset(size.width * 0.5f, size.height * 0.45f)
+                    radius = size.minDimension * 0.72f,
+                    center = Offset(size.width * 0.5f, size.height * 0.46f)
                 )
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp, vertical = 9.dp),
+                    .padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -382,17 +383,18 @@ private fun NeonFrostedTile(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(5.dp))
                             .background(route.accentColor.copy(alpha = 0.18f))
-                            .border(0.8.dp, route.accentColor.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                            .border(0.8.dp, route.accentColor.copy(alpha = 0.65f), RoundedCornerShape(5.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
                     ) {
                         Text(
                             text = "[${route.statusBadge}]",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 7.5.sp,
+                                fontSize = 7.sp,
+                                lineHeight = 9.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.4.sp
+                                letterSpacing = 0.3.sp
                             ),
                             color = route.accentColor,
                             maxLines = 1
@@ -400,21 +402,22 @@ private fun NeonFrostedTile(
                     }
                 }
 
-                // Large bold centered colorful icon (36.dp)
+                // Large bold centered colorful icon (48.dp)
                 Icon(
                     imageVector = route.icon,
                     contentDescription = route.title,
                     tint = route.accentColor,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 )
 
                 // Clean uppercase title at the bottom
                 Text(
                     text = route.title,
                     style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
+                        letterSpacing = 0.4.sp
                     ),
                     color = TextPrimary,
                     textAlign = TextAlign.Center,
