@@ -62,7 +62,7 @@ import com.example.ui.workspaces.ReModelForgeScreen
 import com.example.ui.workspaces.Sandbox144Screen
 import com.example.ui.workspaces.SkillsPluginsScreen
 import com.example.ui.workspaces.SymMathLabScreen
-import com.example.ui.workspaces.TerminalPtyScreen
+import com.example.ui.workspaces.TerminalScreen
 import com.example.ui.workspaces.VaultSafetyScreen
 import java.util.Locale
 
@@ -238,7 +238,7 @@ fun KortexRootApp(vm: KortexViewModel = viewModel()) {
                         state = state,
                         onBack = vm::navigateBack
                     )
-                    state.activeRoute == KortexRoute.KALI_TERMINAL -> TerminalPtyScreen(
+                    state.activeRoute == KortexRoute.KALI_TERMINAL -> TerminalScreen(
                         state = state,
                         onBack = vm::navigateBack,
                         onSubmit = vm::runTerminalCommand

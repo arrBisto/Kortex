@@ -285,4 +285,10 @@ class KortexBridge(private val iridium: IridiumEngine) {
         val projDir = java.io.File(context.filesDir, "kortex_workspaces/$projectName").apply { mkdirs() }
         runCatching { java.io.File(projDir, file.name).writeText(file.content) }
     }
+
+    fun isKaliInstalled(context: Context): Boolean =
+        java.io.File(context.filesDir, "kali-fs/bin/bash").exists()
+
+    fun kaliSharedWorkspacePath(context: Context): String =
+        java.io.File(context.filesDir, "shared_proot").apply { mkdirs() }.absolutePath
 }
